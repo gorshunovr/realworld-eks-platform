@@ -1,5 +1,9 @@
 {
-  "autostart": { "severity": ["critical"], "alerts": [] },
+  "autostart": {
+    "severity": ["critical"],
+    "alerts": ["APIAvailabilityBurnSlow", "APILatencyBurnSlow"],
+    "alerts_about_our_apps": ["PodCrashLooping", "ArgoCDAppDegraded"]
+  },
   "environments": ["staging", "prod"],
   "actions": {
     "rollback": ["api", "frontend"],

@@ -33,6 +33,7 @@ def valid_alert(a, runbooks):
     ends = str(a.get("endsAt", ""))
     return {"env": a["env"], "alert": a["alert"], "bundle": a["bundle"], "severity": a["severity"],
             "startsAt": a["startsAt"], "state": a.get("state", "firing"),
+            "app": a["app"] if a.get("app") in ("api", "frontend") else "",
             "endsAt": ends if re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\dZ", ends) else "",
             "runbook": runbooks + file if re.fullmatch(r"[a-z0-9-]+\.md", file) else "none"}
 
@@ -86,7 +87,8 @@ def state(issue, alerts):
 def autostarts(issue, alerts, policy):
     keys = set(recorded(issue))
     return any(a["bundle"] in keys and a["state"] == "firing"
-               and (a["severity"] in policy["autostart"]["severity"] or a["alert"] in policy["autostart"]["alerts"])
+               and (a["severity"] in policy["autostart"]["severity"] or a["alert"] in policy["autostart"]["alerts"]
+                    or (a.get("app") and a["alert"] in policy["autostart"]["alerts_about_our_apps"]))
                for a in alerts)
 
 

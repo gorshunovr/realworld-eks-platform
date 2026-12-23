@@ -172,6 +172,14 @@ def put_object(key, document):
 
 # ---------- the webhook
 
+def app_of(labels):
+    """"api" or "frontend" when the alert is about that app, else "". Not its jobs."""
+    if labels.get("alertname") == "ArgoCDAppDegraded":
+        return labels["name"] if labels.get("name") in ("api", "frontend") else ""
+    match = re.match(r"(api|frontend)-(?!migrate)", labels.get("pod", ""))
+    return match[1] if match and labels.get("namespace") == "app" else ""
+
+
 def handle(alert):
     """Writes the bundle of a firing alert, or marks its index object resolved, unless that
     was done already or too much was written."""
@@ -201,6 +209,7 @@ def handle(alert):
     runbook = alert.get("annotations", {}).get("runbook_url", "")
     record = {
         "env": env, "alert": name, "startsAt": f"{began:%Y-%m-%dT%H:%MZ}", "bundle": f"bundles/{key}",
+        "app": app_of(labels),
         "severity": severity if severity in ("critical", "warning") else "unknown",
         "runbook": runbook if re.fullmatch(re.escape(RUNBOOKS) + r"[a-z0-9-]+\.md", runbook) else "",
     }

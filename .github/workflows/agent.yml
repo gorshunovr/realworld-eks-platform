@@ -14,7 +14,9 @@ run-name: >-
 #   act      incidents: no model; validates one of rollback, restart, scale and commits it
 #   propose  agent:plan and agent:build: no model; comments or opens a pull request
 #   finish   incidents: hands over a failed run, stores the incident record
-on:
+# The gate job runs only code from main and compares numeric user ids, so a stranger's
+# comment starts no job; that is why the scanner's warning about issue_comment is accepted.
+on: # zizmor: ignore[dangerous-triggers]
   issues:
     types: [labeled]
   issue_comment:
@@ -37,6 +39,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Only people with write access can label at all. If it is not the owner, take the label off.
+  unlabel:
+    if: >-
+      github.event_name == 'issues' && startsWith(github.event.label.name, 'agent:') &&
+      github.event.sender.id != github.repository_owner_id
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+          LABEL: ${{ github.event.label.name }}
+        run: gh issue edit "$NUMBER" --repo "$REPO" --remove-label "$LABEL"
+
   gate:
     if: >-
       github.ref == 'refs/heads/main' && vars.AGENT_ENABLED == 'true' &&
@@ -201,6 +220,8 @@ jobs:
           [ "${status:-0}" = 0 ] && [ "$(jq -r .is_error "$RUNNER_TEMP/out.json")" = false ]
       - name: Store the trace in the private bucket
         # Also after a failure. Never an artifact, output or log: the repository is public.
+        # A lost trace must not stop the fix of a live incident.
+        continue-on-error: true
         if: always() && steps.model.outcome != 'skipped' && env.BUCKET != ''
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

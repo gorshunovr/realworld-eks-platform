@@ -119,7 +119,17 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(parsed["argocd"][0]["health"], "Degraded")
         self.assertEqual(json.loads(store[f"/index/{name}"]), {
             "env": "staging", "alert": "APIDown", "startsAt": "2026-01-02T03:04Z", "bundle": f"bundles/{name}",
-            "severity": "critical", "runbook": bridge.RUNBOOKS + "api-down.md", "state": "firing"})
+            "app": "", "severity": "critical", "runbook": bridge.RUNBOOKS + "api-down.md", "state": "firing"})
+
+    def test_which_app_an_alert_is_about(self):
+        for labels, app in (({"namespace": "app", "pod": "api-6d5-x"}, "api"),
+                            ({"namespace": "app", "pod": "frontend-6d5-x"}, "frontend"),
+                            ({"namespace": "app", "pod": "api-migrate-x"}, ""),
+                            ({"namespace": "app", "pod": "db-backup-x"}, ""),
+                            ({"namespace": "kyverno", "pod": "api-6d5-x"}, ""),
+                            ({"alertname": "ArgoCDAppDegraded", "namespace": "argocd", "name": "api"}, "api"),
+                            ({"alertname": "ArgoCDAppDegraded", "namespace": "argocd", "name": "loki"}, "")):
+            self.assertEqual(bridge.app_of(labels), app, labels)
 
     def test_duplicates_and_malformed_are_ignored(self):
         self.post(webhook())

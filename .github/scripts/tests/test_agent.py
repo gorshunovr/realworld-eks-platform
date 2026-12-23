@@ -302,6 +302,12 @@ class IncidentTest(unittest.TestCase):
         self.assertFalse(go(both, [a, b], busy=True))
         self.assertFalse(go(both, [alert(1, severity="warning"), alert(2, severity="warning")]))
         self.assertFalse(go(both, [alert(1, "resolved"), alert(2, "resolved")]))
+        # warnings: two alerts always start it, two only when they are about api or frontend
+        for name, app, starts in (("APILatencyBurnSlow", "", True), ("PodCrashLooping", "api", True),
+                                  ("PodCrashLooping", "", False), ("ArgoCDAppDegraded", "", False),
+                                  ("NodeMemoryLow", "api", False)):
+            warning = {**alert(1, severity="warning"), "alert": name, "app": app}
+            self.assertEqual(go(both, [warning]), starts, name)
         report = item(BOT, "<!-- rwp-agent:report {} -->\nx", at="2026-03-01T11:55:00Z")
         both["comments"].append(report)
         self.assertFalse(go(both, [a, b]))  # settling
@@ -330,6 +336,7 @@ class IncidentTest(unittest.TestCase):
         runbooks = "https://example.test/docs/runbooks/"
         good = {**alert(1), "runbook": runbooks + "api-down.md"}
         self.assertEqual(incidents.valid_alert(good, runbooks)["runbook"], good["runbook"])
+        self.assertEqual(incidents.valid_alert({**good, "app": "kyverno"}, runbooks)["app"], "")
         for key, value in (("alert", "a b"), ("severity", "@x"), ("bundle", "bundles/prod/../x"),
                            ("state", "other"), ("env", "staging")):
             self.assertIsNone(incidents.valid_alert({**good, key: value}, runbooks), key)
