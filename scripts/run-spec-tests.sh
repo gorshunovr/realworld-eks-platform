@@ -4,7 +4,7 @@
 # the Hurl suite is the source of truth, the Bruno collection is generated from it.
 #
 # Usage: bash ./scripts/run-spec-tests.sh <hurl|bruno>
-# Requires: go, curl, plus hurl (https://hurl.dev) for the hurl flavor,
+# Requires: a running API (HOST, default http://localhost:8080), curl, plus hurl (https://hurl.dev) for the hurl flavor,
 # or node/npx/bun (or a globally installed @usebruno/cli) for the bruno flavor.
 set -euo pipefail
 
@@ -14,8 +14,9 @@ case "$FLAVOR" in
     *) echo "usage: bash ./scripts/run-spec-tests.sh <hurl|bruno>" >&2; exit 2 ;;
 esac
 
-PORT="${PORT:-8080}"
-HOST="${HOST:-http://localhost:$PORT}"
+# The tests run against a server that is already up, for example:
+#   docker compose up -d --build && scripts/run-spec-tests.sh hurl
+HOST="${HOST:-http://localhost:8080}"
 BRUNO_SANDBOX="${BRUNO_SANDBOX:-safe}"
 
 # Pinned spec version (commit in realworld-apps/realworld) and the sha256 of
@@ -36,7 +37,7 @@ fi
 SPECS_DIR=./tmp/realworld-specs
 SPECS_TARBALL=./tmp/realworld-specs.tar.gz
 
-mkdir -p ./tmp ./data
+mkdir -p ./tmp
 
 echo "Downloading RealWorld API specs (realworld-apps/realworld@$SPECS_REF)..."
 rm -rf "$SPECS_DIR" "$SPECS_TARBALL"
@@ -56,30 +57,11 @@ fi
 
 tar xzf "$SPECS_TARBALL" -C "$SPECS_DIR" --strip-components=3 "realworld-$SPECS_REF/specs/api"
 
-# Clean up database
-rm -f ./data/gorm.db
-
-echo "Building application..."
-go build -o ./tmp/app hello.go
-
-echo "Starting server..."
-PORT="$PORT" GIN_MODE=release ./tmp/app &
-SERVER_PID=$!
-
-cleanup() {
-    echo "Stopping server..."
-    kill "$SERVER_PID" 2>/dev/null || true
-}
-trap cleanup EXIT
-
-echo "Waiting for server to be ready..."
-for _ in {1..30}; do
-    if curl -s "$HOST/api/ping" > /dev/null; then
-        echo "Server is up!"
-        break
-    fi
-    sleep 1
-done
+echo "Waiting for $HOST..."
+if ! curl -sf -o /dev/null --retry 60 --retry-delay 1 --retry-all-errors "$HOST/api/tags"; then
+    echo "error: no API at $HOST" >&2
+    exit 1
+fi
 
 case "$FLAVOR" in
 hurl)

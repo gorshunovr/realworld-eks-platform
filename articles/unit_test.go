@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/gothinkster/golang-gin-realworld-example-app/common"
+	"github.com/gothinkster/golang-gin-realworld-example-app/common/testdb"
 	"github.com/gothinkster/golang-gin-realworld-example-app/users"
 	"github.com/stretchr/testify/assert"
 	"golang.org/x/crypto/bcrypt"
@@ -334,8 +335,8 @@ func userModelMocker(n int) []users.UserModel {
 }
 
 func resetDBWithMock() {
-	common.TestDBFree(test_db)
-	test_db = common.TestDBInit()
+	testdb.Free(test_db)
+	test_db = testdb.Init()
 	users.AutoMigrate()
 	test_db.AutoMigrate(&ArticleModel{})
 	test_db.AutoMigrate(&TagModel{})
@@ -1593,7 +1594,7 @@ func TestCommentDeleteAuthorizationForbidden(t *testing.T) {
 
 // This is a hack way to add test database for each case
 func TestMain(m *testing.M) {
-	test_db = common.TestDBInit()
+	test_db = testdb.Init()
 	users.AutoMigrate()
 	test_db.AutoMigrate(&ArticleModel{})
 	test_db.AutoMigrate(&TagModel{})
@@ -1601,7 +1602,7 @@ func TestMain(m *testing.M) {
 	test_db.AutoMigrate(&ArticleUserModel{})
 	test_db.AutoMigrate(&CommentModel{})
 	exitVal := m.Run()
-	common.TestDBFree(test_db)
+	testdb.Free(test_db)
 	os.Exit(exitVal)
 }
 

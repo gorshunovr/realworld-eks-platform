@@ -1,11 +1,15 @@
 package common
 
 import (
+	"context"
 	"fmt"
+	"log/slog"
+	"net"
+	"net/url"
 	"os"
-	"path/filepath"
+	"time"
 
-	"gorm.io/driver/sqlite"
+	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
@@ -16,100 +20,95 @@ type Database struct {
 
 var DB *gorm.DB
 
-// GetDBPath returns the database path from environment or default.
-// Exported for use in tests.
-func GetDBPath() string {
-	dbPath := os.Getenv("DB_PATH")
-	if dbPath == "" {
-		dbPath = "./data/gorm.db"
+// Pool limits are per process. Keep replicas * maxOpenConns below the server's
+// max_connections.
+const (
+	maxOpenConns    = 10
+	maxIdleConns    = 5
+	connMaxLifetime = 30 * time.Minute
+	connMaxIdleTime = 5 * time.Minute
+)
+
+func envOr(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
 	}
-	return dbPath
+	return fallback
 }
 
-// GetTestDBPath returns the test database path from environment or default.
-// Exported for use in tests.
-func GetTestDBPath() string {
-	testDBPath := os.Getenv("TEST_DB_PATH")
-	if testDBPath == "" {
-		testDBPath = "./data/gorm_test.db"
+// DSN builds the PostgreSQL connection URL from the DB_* settings.
+func DSN() (string, error) {
+	for _, key := range []string{"DB_HOST", "DB_NAME", "DB_USER", "DB_PASSWORD"} {
+		if os.Getenv(key) == "" {
+			return "", fmt.Errorf("%s is not set", key)
+		}
 	}
-	return testDBPath
+	u := url.URL{
+		Scheme: "postgres",
+		User:   url.UserPassword(os.Getenv("DB_USER"), os.Getenv("DB_PASSWORD")),
+		Host:   net.JoinHostPort(os.Getenv("DB_HOST"), envOr("DB_PORT", "5432")),
+		Path:   "/" + os.Getenv("DB_NAME"),
+		RawQuery: url.Values{
+			"sslmode":         {envOr("DB_SSLMODE", "require")},
+			"connect_timeout": {"5"},
+		}.Encode(),
+	}
+	return u.String(), nil
 }
 
-// ensureDir creates the directory for the database file if it doesn't exist
-func ensureDir(filePath string) error {
-	dir := filepath.Dir(filePath)
-	if dir != "" && dir != "." {
-		return os.MkdirAll(dir, 0750)
-	}
-	return nil
+type slogWriter struct{}
+
+func (slogWriter) Printf(format string, args ...interface{}) {
+	slog.Warn("database", "detail", fmt.Sprintf(format, args...))
 }
 
-// Opening a database and save the reference to `Database` struct.
-func Init() *gorm.DB {
-	dbPath := GetDBPath()
-
-	// Ensure the directory exists
-	if err := ensureDir(dbPath); err != nil {
-		fmt.Println("db err: (Init - create dir) ", err)
-	}
-
-	db, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{
+// gormConfig is shared with nothing secret in mind: queries are logged without
+// their parameter values.
+func gormConfig() *gorm.Config {
+	return &gorm.Config{
 		// Map driver-specific errors (e.g. unique violations) onto gorm's
 		// portable sentinels like gorm.ErrDuplicatedKey.
 		TranslateError: true,
-	})
-	if err != nil {
-		fmt.Println("db err: (Init) ", err)
+		// PostgreSQL stores microseconds; match it so that a create response
+		// and a later read show the same timestamps.
+		NowFunc: func() time.Time { return time.Now().Truncate(time.Microsecond) },
+		Logger: logger.New(slogWriter{}, logger.Config{
+			SlowThreshold:             time.Second,
+			LogLevel:                  logger.Warn,
+			IgnoreRecordNotFoundError: true,
+			ParameterizedQueries:      true,
+		}),
 	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		fmt.Println("db err: (Init - get sql.DB) ", err)
-	} else {
-		sqlDB.SetMaxIdleConns(10)
-	}
-	DB = db
-	return DB
 }
 
-// This function will create a temporarily database for running testing cases
-func TestDBInit() *gorm.DB {
-	testDBPath := GetTestDBPath()
-
-	// Ensure the directory exists
-	if err := ensureDir(testDBPath); err != nil {
-		fmt.Println("db err: (TestDBInit - create dir) ", err)
-	}
-
-	test_db, err := gorm.Open(sqlite.Open(testDBPath), &gorm.Config{
-		Logger:         logger.Default.LogMode(logger.Info),
-		TranslateError: true,
-	})
+// Init opens the database, retrying until ctx is done, and saves the reference.
+func Init(ctx context.Context) (*gorm.DB, error) {
+	dsn, err := DSN()
 	if err != nil {
-		fmt.Println("db err: (TestDBInit) ", err)
+		return nil, err
 	}
-	sqlDB, err := test_db.DB()
-	if err != nil {
-		fmt.Println("db err: (TestDBInit - get sql.DB) ", err)
-	} else {
-		sqlDB.SetMaxIdleConns(3)
+	for wait := time.Second; ; wait = min(2*wait, 10*time.Second) {
+		// gorm.Open pings, so success means the server is reachable.
+		db, err := gorm.Open(postgres.Open(dsn), gormConfig())
+		if err == nil {
+			sqlDB, err := db.DB()
+			if err != nil {
+				return nil, err
+			}
+			sqlDB.SetMaxOpenConns(maxOpenConns)
+			sqlDB.SetMaxIdleConns(maxIdleConns)
+			sqlDB.SetConnMaxLifetime(connMaxLifetime)
+			sqlDB.SetConnMaxIdleTime(connMaxIdleTime)
+			DB = db
+			return DB, nil
+		}
+		slog.Warn("database not ready, retrying", "error", err.Error())
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("connect to database: %w", err)
+		case <-time.After(wait):
+		}
 	}
-	DB = test_db
-	return DB
-}
-
-// Delete the database after running testing cases.
-func TestDBFree(test_db *gorm.DB) error {
-	sqlDB, err := test_db.DB()
-	if err != nil {
-		return err
-	}
-	if err := sqlDB.Close(); err != nil {
-		return err
-	}
-	testDBPath := GetTestDBPath()
-	err = os.Remove(testDBPath)
-	return err
 }
 
 // Using this function to get a connection, you can create your connection pool here.

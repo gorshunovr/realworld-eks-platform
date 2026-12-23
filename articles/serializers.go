@@ -18,7 +18,7 @@ type TagsSerializer struct {
 }
 
 func (s *TagSerializer) Response() string {
-	return s.TagModel.Tag
+	return s.Tag
 }
 
 func (s *TagsSerializer) Response() []string {
@@ -36,7 +36,7 @@ type ArticleUserSerializer struct {
 }
 
 func (s *ArticleUserSerializer) Response() users.ProfileResponse {
-	response := users.ProfileSerializer{C: s.C, UserModel: s.ArticleUserModel.UserModel}
+	response := users.ProfileSerializer{C: s.C, UserModel: s.UserModel}
 	return response.Response()
 }
 
