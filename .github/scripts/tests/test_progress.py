@@ -11,21 +11,21 @@ A, B = "a" * 40, "b" * 40
 
 
 def said(text, user=progress.BOT_ID):
-    return {"body": text, "user": {"id": user}}
+    return {"body": text, "user": {"id": user}, "created_at": "2026-03-01T10:00:00Z"}
 
 
 class Test(unittest.TestCase):
     def test_read(self):
         merged, told = f"<!-- rwp-code:merged {A} -->\nMerged", f"<!-- rwp-progress:staging {A} -->\nx"
-        self.assertEqual(progress.read([said("hello")]), (None, set()))
-        self.assertEqual(progress.read([said(merged, user=1)]), (None, set()))
-        self.assertEqual(progress.read([said(merged), said(told)]), (A, {"staging"}))
+        self.assertEqual(progress.read([said("hello")]), (None, None, set()))
+        self.assertEqual(progress.read([said(merged, user=1)]), (None, None, set()))
+        self.assertEqual(progress.read([said(merged), said(told)]), (A, "2026-03-01T10:00:00Z", {"staging"}))
         # a second change of the same issue starts again
-        self.assertEqual(progress.read([said(merged), said(told), said(merged.replace(A, B))]), (B, set()))
+        self.assertEqual(progress.read([said(merged), said(told), said(merged.replace(A, B))]), (B, "2026-03-01T10:00:00Z", set()))
 
     def test_step(self):
         def step(told=(), **facts):
-            return progress.step({"live": False, "staged": True, "tested": None, **facts}, set(told))
+            return progress.step({"live": False, "staged": True, "tested": None, "hours": 1, **facts}, set(told))
         self.assertIsNone(step(staged=False))
         self.assertEqual(step(), "staging")
         self.assertIsNone(step(["staging"]))
@@ -35,6 +35,10 @@ class Test(unittest.TestCase):
         self.assertEqual(step(["failed"], tested="success"), "passed")
         self.assertIsNone(step(["passed"]))  # tested again for a newer version
         self.assertEqual(step(["passed"], live=True), "live")
+        self.assertEqual(step(staged=False, hours=6), "late")  # the build never came
+        self.assertEqual(step(["staging", "passed"], tested="success", hours=6), "late")
+        self.assertIsNone(step(["staging", "late"], hours=9))
+        self.assertEqual(step(["late"], live=True, hours=9), "live")
         self.assertIsNone(step(["live"], live=True))
 
 
