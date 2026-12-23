@@ -167,6 +167,12 @@ jobs:
           go-version-file: go.mod
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - name: Rules of the pipeline and the agents
+        run: |
+          for test in .github/scripts/tests/test_*.py; do
+            echo "== $test"
+            python3 -I -B "$test"
+          done
       - name: Compare script and shell scripts
         run: |
           node --test "tests/perf/*.test.js"

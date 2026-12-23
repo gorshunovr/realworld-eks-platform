@@ -18,6 +18,8 @@ module "cluster" {
   host                  = "staging.${var.domain}"
   node_count            = 3
   force_destroy_buckets = true
+  # GitHub builds and removes staging (.github/workflows/staging.yml). Never add this to prod.
+  admin_role_names      = ["rwp-deployer", "rwp-ci-staging"]
   log_retention_days    = 7
   backup_retention_days = 7
 }

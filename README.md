@@ -82,8 +82,8 @@ CI has no access to the clusters. It changes Git, and ArgoCD inside each cluster
    export TF_VAR_operator_cidrs='["<your-ip>/32"]'
    infra/env.sh staging apply    # network, cluster, data, argocd
    ```
-   The last layer installs ArgoCD, which then installs everything in `gitops/` by itself. Set the repository variable `STAGING_UP` to `true`.
-4. **Release:** a merge to `main` that touches the application builds images and deploys them to staging. Run the workflow *Promote to prod* and merge its pull request.
+   The last layer installs ArgoCD, which then installs everything in `gitops/` by itself. In GitHub, **Actions → Staging → up** does the same for staging.
+4. **Release:** a merge to `main` that touches the application builds images. Staging starts if it is down, runs the tests, and an hour later the release goes to production by itself. [How to work with this repository](docs/how-to-use.md) explains every way in.
 5. **Remove it:** `infra/env.sh staging destroy`. It lets the controllers delete their load balancers, volumes and nodes before Terraform deletes the cluster. Production also has deletion protection.
 
 ArgoCD has no public address: `kubectl -n argocd port-forward svc/argocd-server 8443:443`.
@@ -97,7 +97,8 @@ The longer reasoning is in [`docs/decisions.md`](docs/decisions.md). In short:
 | Two environments, one account, separate VPC, cluster and state | A mistake in staging can't reach production's network or state | Shared account limits; separate accounts would be better |
 | Four small Terraform states per environment | Small blast radius, fast plans | Layers must be applied in order |
 | EKS Pod Identity instead of IRSA | Same least privilege per pod, no OIDC provider per cluster, trust policies don't name clusters | EKS only |
-| ArgoCD pulls; CI never touches a cluster | No cluster credentials outside the cluster; Git is the record of what runs | CI must learn the result indirectly |
+| ArgoCD pulls; CI never touches the production cluster | No credentials for it outside the cluster; Git is the record of what runs | CI must learn the result indirectly |
+| Staging exists only while it is used | It costs money only when a change needs testing | A change waits about 75 minutes for it, and GitHub needs administrator access to the staging cluster |
 | Images by digest, signed, checked at admission | What was tested is exactly what runs | Kyverno is in the path of every pod start |
 | Canary on the API with automatic abort | A bad release meets 10% of requests, then stops | Needs traffic to judge; the frontend uses a plain rolling update |
 | One NAT per zone in production, one in staging | Losing a zone doesn't cut the others off | Three gateways cost three times as much |

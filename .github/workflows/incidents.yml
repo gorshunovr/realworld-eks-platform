@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   open:
-    if: github.ref == 'refs/heads/main' && (vars.STAGING_UP == 'true' || vars.PROD_UP == 'true')
+    if: github.ref == 'refs/heads/main' && vars.AWS_REGION != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -46,6 +46,7 @@ jobs:
       - name: Read the index of the last 7 days
         id: index
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           STAGING_UP: ${{ vars.STAGING_UP }}
           PROD_UP: ${{ vars.PROD_UP }}
         run: |
@@ -54,8 +55,7 @@ jobs:
           up=
           buckets=
           for env in staging prod; do
-            on=$STAGING_UP
-            [ "$env" = staging ] || on=$PROD_UP
+            if [ "$env" = staging ]; then on=$(python3 -I -B .github/scripts/staging.py up); else on=$PROD_UP; fi
             [ "$on" = true ] || continue
             bucket=$(aws s3api list-buckets --query "Buckets[?starts_with(Name, 'rwp-$env-incidents-')].Name | [0]" --output text)
             [ "$bucket" != None ] || { echo "no incidents bucket for $env yet"; continue; }

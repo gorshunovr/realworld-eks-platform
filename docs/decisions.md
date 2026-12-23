@@ -15,7 +15,9 @@ Staging and production have their own VPC, cluster, database, state files and IA
 Terraform installs ArgoCD and writes one cluster secret with a few facts (bucket names, hostnames). Everything else in the cluster belongs to Git. This avoids two tools owning the same object, and a cluster can be rebuilt without running Helm by hand.
 
 ## 5. Pull, not push
-CI writes an image digest to Git; ArgoCD inside the cluster applies it. No cluster credential exists outside the cluster, and drift is corrected. The price: CI doesn't see the result. A small component in the cluster therefore writes a status object to S3, which CI reads before it tests staging.
+CI writes an image digest to Git; ArgoCD inside the cluster applies it. No credential for the production cluster exists in GitHub, and drift is corrected. The price: CI doesn't see the result. A small component in the cluster therefore writes a status object to S3, which CI reads before it tests staging.
+
+Staging is the exception. GitHub builds and removes it on demand (`staging.yml`), and installing ArgoCD and cleaning up need cluster access. The role for that, `rwp-ci-staging`, is administrator of the staging cluster and is denied everything of production. The Kubernetes API accepts the GitHub machine's address only during the run.
 
 ## 6. The same image everywhere
 Staging and production run the same digest. Promotion copies digests that carry the status `staging-verified`. Kyverno admits an application image only by digest and only if this repository's build workflow on `main` signed it (keyless, through GitHub's OIDC identity).

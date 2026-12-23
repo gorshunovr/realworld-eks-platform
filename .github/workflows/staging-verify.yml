@@ -26,9 +26,11 @@ jobs:
     permissions:
       contents: read
       checks: write
+      issues: read # is staging up?
     outputs:
       commit: ${{ steps.find.outputs.commit }}
       source: ${{ steps.find.outputs.source }}
+      up: ${{ steps.up.outputs.up }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,15 +50,20 @@ jobs:
           fi
           [[ $source =~ ^[0-9a-f]{40}$ ]] || { echo "::error::$digests has no Source trailer; not a build.yml digest commit"; exit 1; }
           printf 'commit=%s\nsource=%s\n' "$commit" "$source" >>"$GITHUB_OUTPUT"
+      - id: up
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          STAGING_UP: ${{ vars.STAGING_UP }}
+        run: echo "up=$(python3 -I -B .github/scripts/staging.py up)" >>"$GITHUB_OUTPUT"
       - name: Staging is down
-        if: vars.STAGING_UP != 'true'
+        if: steps.up.outputs.up != 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           COMMIT: ${{ steps.find.outputs.commit }}
         with:
           script: |
             const title = 'staging is down, checks skipped';
-            const summary = 'STAGING_UP is not true. Nothing was tested and this commit is NOT verified, so it cannot be promoted.';
+            const summary = 'Nothing was tested yet and this commit is NOT verified, so it cannot be promoted. staging.yml starts staging for it.';
             await github.rest.checks.create({
               ...context.repo, name: 'staging-checks', head_sha: process.env.COMMIT,
               status: 'completed', conclusion: 'neutral', output: {title, summary},
@@ -68,7 +75,7 @@ jobs:
   # one prefix the read-only CI role may read (index/).
   rollout:
     needs: gate
-    if: vars.STAGING_UP == 'true' && needs.gate.outputs.source != ''
+    if: needs.gate.outputs.up == 'true' && needs.gate.outputs.source != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
@@ -108,7 +115,7 @@ jobs:
 
   verify:
     needs: [gate, rollout]
-    if: vars.STAGING_UP == 'true'
+    if: needs.gate.outputs.up == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
