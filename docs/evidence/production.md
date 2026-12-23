@@ -20,7 +20,7 @@ From nothing to a complete platform: **46 minutes**. The release then waited for
 |---|---|
 | HTTPS, redirect from HTTP, security headers | 200, 301, present |
 | Browser test: register, log in, publish, comment, log out | passed |
-| 10 virtual users for 45 s | 1,300 requests, no errors, p95 182 ms from a laptop in Europe |
+| 10 virtual users for 45 s | 1,300 requests, no errors, p95 182 ms measured from a laptop |
 | One API pod deleted during the same load | 1,305 requests, no errors; two pods ready again after 8 s |
 | API pods, and frontend pods | each pair on two different nodes |
 | Frontend pod to the database address | blocked |
