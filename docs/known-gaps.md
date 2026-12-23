@@ -15,7 +15,8 @@ What a real production service would need and this exercise leaves out on purpos
 - **Only image digests and chart versions are staged.** Templates, chart values, policies, the alert bridge and dashboards in `gitops/` are shared: a merge changes staging and prod at once.
 - **Staging proves little about some updates.** Automatic updates rest on CI and the staging tests. An update of a GitHub Action or a Terraform provider is not exercised by staging, yet runs in pipelines that hold cloud roles; the 3-day minimum age is the only extra guard. An incident that opens while a promotion's checks run does not stop that merge until the next hourly run.
 - **Aborting a canary drops a few requests.** For a moment the load balancer still sends traffic to pods that are gone: 15 of about 4,900 requests in the [drill](evidence/canary-drill.md). Argo Rollouts' ping-pong mode is meant to avoid it.
-- **The load test only warns.** Three runs in a row agree within a few percent, but two releases with the same code measured 50 ms and 69 ms at p95, because the test machine and its distance to AWS change. Blocking on that would stop good releases; a load generator inside AWS would make it possible.
+- **The load test only warns.** Three runs in a row agree within a few percent, but releases with the same code measured 20, 50 and 69 ms at p95, probably because the test machine and its distance to AWS change. Blocking on that would stop good releases, and a real slowdown can hide in it. The canary's limit of 0.5 s catches only large ones. A load generator inside AWS would fix this.
+- **A new environment has no public address until its first release.** The site and Grafana share a load balancer, which is created only when the API's services exist.
 - **A promoted change is not verified in prod** beyond the canary analysis of the API.
 
 ## Resilience
