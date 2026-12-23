@@ -6,7 +6,10 @@ metadata:
     reloader.stakater.com/auto: "true"
 spec:
   # replicas is left to the HPA
-  revisionHistoryLimit: 3
+  revisionHistoryLimit: 5
+  # Going back to one of the last 3 revisions skips the canary steps and their analysis.
+  rollbackWindow:
+    revisions: 3
   selector:
     matchLabels: {app.kubernetes.io/name: api}
   strategy:
@@ -32,6 +35,10 @@ spec:
   template:
     metadata:
       labels: {app.kubernetes.io/name: api}
+      {{- with .Values.restartedAt }}
+      annotations: # set in envs/<env>.yaml to restart the pods
+        rwp/restarted-at: {{ . | quote }}
+      {{- end }}
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 45
