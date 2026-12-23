@@ -25,14 +25,15 @@ STUCK, UNTESTED, UNPROMOTED, IDLE = (datetime.timedelta(minutes=m) for m in (180
 
 
 def parse(issues):
-    """The newest session: {number, phase, mode, at, commit, body}, or None."""
+    """The newest session: {number, phase, mode, at, commit, body, status}, or None."""
     ours = [i for i in issues if (i.get("user") or {}).get("id") == BOT_ID and "pull_request" not in i]
     for issue in sorted(ours, key=lambda i: -i["number"]):
         found = MARK.match(issue["body"] or "")
         if found:
             phase = found[1] if issue["state"] == "open" else "down"
             return {"number": issue["number"], "phase": phase, "mode": found[2],
-                    "at": promote_gate.parse_time(found[3]), "commit": found[4], "body": issue["body"]}
+                    "at": promote_gate.parse_time(found[3]), "commit": found[4], "body": issue["body"],
+                    "status": (issue.get("status") or {}).get("name")}
     return None
 
 
@@ -109,7 +110,7 @@ def say(number, text):
 
 def change(state, phase, mode, commit, text):
     """Write the new phase. A session begins with "starting" and ends with "down"."""
-    from agent_cli import repo_api
+    from agent_cli import repo_api, set_status
     if not state or state["phase"] == "down":
         state = repo_api("POST", "/issues", {"title": "Staging session", "labels": ["staging"],
                                               "body": body(phase, mode, commit)})
@@ -117,6 +118,8 @@ def change(state, phase, mode, commit, text):
         done = {"state": "closed"} if phase == "down" else {}
         repo_api("PATCH", f"/issues/{state['number']}", {"body": body(phase, mode, commit), **done})
     say(state["number"], text)
+    if phase != "down":
+        set_status(state["number"], "Todo" if phase == "failed" else "In progress")
     if phase == "failed":
         repo_api("POST", f"/issues/{state['number']}/labels", {"labels": ["needs-human"]})
         repo_api("POST", f"/issues/{state['number']}/assignees", {"assignees": [os.environ["GITHUB_REPOSITORY_OWNER"]]})
@@ -124,7 +127,9 @@ def change(state, phase, mode, commit, text):
 
 def explain(state, why):
     """Show in the issue why staging stays up. The state itself does not change."""
-    from agent_cli import repo_api
+    from agent_cli import repo_api, set_status
+    if state["phase"] == "up" and state["status"] != "In progress":
+        set_status(state["number"], "In progress")
     text = body(state["phase"], state["mode"], state["commit"], state["at"], why)
     if text != state["body"].replace("\r\n", "\n"):
         repo_api("PATCH", f"/issues/{state['number']}", {"body": text})

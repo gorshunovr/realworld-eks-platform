@@ -23,7 +23,7 @@ Application images and chart versions never skip staging. Other changes in `gito
 
 | I want to | Do this | What happens |
 |---|---|---|
-| **Fix a bug or add something small** | Open an issue, describe the result you expect, add the label `env:prod`, then `agent:build` | The coding agent opens a pull request. It merges by itself if the checks pass and it only touches application code, new tests or docs; otherwise it waits for you. The issue then says when the change is on staging, when it passed its tests and when it is live, and closes itself. Its status follows: *In progress* while an agent works, *In review* on staging, *Done* when live. If tests fail, or it isn't live 5 hours after the merge, it gets `needs-human` and is assigned to you |
+| **Fix a bug or add something small** | Open an issue, describe the result you expect, add the label `env:prod`, then `agent:build` | The coding agent opens a pull request. It merges by itself if the checks pass and it only touches application code, new tests or docs; otherwise it waits for you. The issue then says when the change is on staging, when it passed its tests and when it is live, and closes itself. If tests fail, or it isn't live 5 hours after the merge, it gets `needs-human` and is assigned to you |
 | **Get a plan first** | The same, with `agent:plan` | A comment with the plan. Add `agent:build` when you agree |
 | **Answer an agent** | Comment on its issue | It continues. No label is needed |
 | **Change something yourself** | Open a pull request and merge it | The same path as above |
@@ -48,6 +48,15 @@ A label is an order only when **the owner** adds it, on an issue **the owner** o
 | `needs-human` | an agent or workflow | It stopped and waits for you. Your next comment on an incident removes it and starts the agent again |
 | `code-task` | the workflow | After a rollback: the task for the coding agent. Leave it alone |
 | `staging` | the workflow | The issue that shows the state of staging. Leave it alone |
+
+**The status of an issue** says who has it now, for every issue the workflows open or work on. Workflow code sets it at fixed steps; a model neither chooses it nor could change it:
+
+| Status | Meaning |
+|---|---|
+| *Todo* | It waits for you, or for the agent to start |
+| *In progress* | An agent or workflow is on it. For the staging issue and the reminder about production: that environment is running |
+| *In review* | The change is on staging, or a plan is ready to read |
+| *Done* | Live, restored, resolved or stopped; the issue is closed |
 
 Adding `agent:build` starts one run. To start another, comment on the issue.
 
