@@ -49,7 +49,8 @@ jobs:
             const issue = data.find(i => i.title === title);
             const problems = process.env.PROBLEMS;
             if (problems && !issue) {
-              await github.rest.issues.create({...context.repo, title, body: problems});
+              const {data: made} = await github.rest.issues.create({...context.repo, title, body: problems});
+              await github.request('PATCH /repos/{owner}/{repo}/issues/{n}', {...context.repo, n: made.number, status: 'Todo'}).catch(e => core.warning(e.message));
             } else if (!problems && issue) {
               const issue_number = issue.number;
               await github.rest.issues.createComment({...context.repo, issue_number, body: 'Recovered: all checks pass.'});
@@ -76,5 +77,6 @@ jobs:
             if (issue?.state === 'open') {
               await github.rest.issues.createComment({...context.repo, issue_number: issue.number, body});
             } else {
-              await github.rest.issues.create({...context.repo, title, body});
+              const {data: made} = await github.rest.issues.create({...context.repo, title, body});
+              await github.request('PATCH /repos/{owner}/{repo}/issues/{n}', {...context.repo, n: made.number, status: 'Todo'}).catch(e => core.warning(e.message));
             }

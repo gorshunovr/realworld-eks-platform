@@ -106,6 +106,7 @@ def main():
         if what == "live":
             repo_api("PATCH", f"/issues/{number}", {"state": "closed", "state_reason": "completed"})
         elif what in ("failed", "late"):
+            set_status(number, "Todo")
             repo_api("POST", f"/issues/{number}/labels", {"labels": ["needs-human"]})
             repo_api("POST", f"/issues/{number}/assignees", {"assignees": [env["GITHUB_REPOSITORY_OWNER"]]})
         print(f"::notice::#{number}: {what}")

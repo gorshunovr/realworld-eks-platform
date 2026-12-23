@@ -155,7 +155,9 @@ def unlabel(number, label):
 
 
 def set_status(number, status):
-    """The issue's own status in GitHub ("In progress", "In review"); closing sets "Done".
+    """The issue's own status in GitHub (Todo: waits for a
+    person; In progress: a workflow or agent is on it; In review: to be checked). Closing
+    sets "Done".
     Only for open issues: a status can reopen a closed one. The API is a preview, so a
     failure is only noted."""
     try:
@@ -188,6 +190,7 @@ def report(number, text, handover=False, **data):
     if handover:
         repo_api("POST", f"/issues/{number}/labels", {"labels": ["needs-human"]})
         repo_api("POST", f"/issues/{number}/assignees", {"assignees": [owner]})
+        set_status(number, "Todo")
 
 
 # ---------- gate
@@ -362,6 +365,7 @@ def op_start():
         operations.check(decision, issue, owner_id, env("CUTOFF"), up, env("RESTORE_ENVS").split())
         environment = decision["env"]
         if decision["source"] == "point-in-time":
+            set_status(number, "Todo")
             return op_comment(number, "handover", (
                 f"Point-in-time restore is not done automatically. To restore {environment} as of "
                 f"{decision['time']}, follow docs/runbooks/backup.md."))
@@ -370,6 +374,7 @@ def op_start():
                          f"agent({environment}): database {decision['operation']} (issue #{number})\n\n"
                          f"Operation: {ident}", refuse_if_running=True)
     except operations.Refused as refused:
+        set_status(number, "Todo")
         return comment(number, f"<!-- rwp-agent:refused -->\nNo database operation: {refused}.")
     op_comment(number, "started", f"Database **{decision['operation']}** of {environment} started "
                                   f"(`{ident}`). A restore takes the API down while it runs.")
@@ -415,6 +420,8 @@ def op_finish():
     op_comment(number, "done", f"{text}\n\n{state}")
     if failed or not up:
         report(number, "The database operation needs a look.", handover=True, action="none")
+    else:
+        repo_api("PATCH", f"/issues/{number}", {"state": "closed", "state_reason": "completed"})
 
 
 # ---------- records
@@ -486,8 +493,10 @@ def run_incidents():
                 "title": f"Incident ({environment}): {new[0]['alert']}", "body": incidents.alert_lines(new[0]),
                 "labels": ["incident", f"env:{environment}"]})
             number, new = created["number"], new[1:]
+            set_status(number, "Todo")
         elif reopen:
             repo_api("PATCH", f"/issues/{number}", {"state": "open"})
+            set_status(number, "Todo")
         for alert in new:
             comment(number, f"{incidents.ALERT}\n{incidents.alert_lines(alert)}")
         issues = [i for i in issues if i["number"] != number] + [load_issue(number)]
