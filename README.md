@@ -12,47 +12,13 @@ A continuous delivery platform for a full-stack web application on AWS. The appl
 
 ## Architecture
 
-```mermaid
-flowchart TB
-  user([Browser]) -->|HTTPS| alb[Application Load Balancer]
-  subgraph vpc["VPC, 3 availability zones"]
-    subgraph public[Public subnets]
-      alb
-      nat[NAT gateways]
-    end
-    subgraph private["Private subnets: EKS"]
-      fe["frontend<br/>nginx, static files"]
-      api["api<br/>Go, canary releases"]
-      platform["platform<br/>ArgoCD, Karpenter, Kyverno,<br/>Prometheus, Loki, Grafana"]
-    end
-    subgraph isolated["Database subnets: no internet route"]
-      rds[("RDS PostgreSQL<br/>Multi-AZ")]
-      valkey[("ElastiCache Valkey")]
-    end
-  end
-  alb -->|/| fe
-  alb -->|/api| api
-  api --> rds
-  api --> valkey
-  private --> nat --> aws["AWS APIs: ECR, Secrets Manager, CloudWatch"]
-  private -->|gateway endpoint| s3[("S3: logs, dumps, incident evidence")]
-```
+![Architecture: the browser reaches the load balancer, which sends requests to the frontend and the API; only the API reaches PostgreSQL and Valkey; pods reach GitHub and AWS through NAT, and S3 directly](docs/diagrams/architecture.svg)
 
 The tiers are separated by subnets, security groups and Kubernetes network policies: the load balancer reaches only the pods, only `api` reaches the database and the cache, and the database subnets have no route to the internet.
 
 ### From commit to production
 
-```mermaid
-flowchart LR
-  pr[Pull request] -->|5 required checks| main
-  main --> build["Build, scan,<br/>push, sign"]
-  build -->|commits the image digest| git[(Git)]
-  git -->|ArgoCD pulls| staging[Staging canary]
-  staging --> verify["Browser test<br/>+ k6 against baseline"]
-  verify -->|status staging-verified| promote[Promotion pull request]
-  promote -->|ArgoCD pulls| prod[Production canary]
-  prod -.->|errors or latency too high| abort[Automatic abort]
-```
+![From commit to production: pull request, five checks, build, staging and its tests, an hour without an incident, promotion, and the production canary, which goes live or is withdrawn](docs/diagrams/delivery.svg)
 
 CI has no access to the production cluster. It changes Git, and ArgoCD inside each cluster pulls. Only the workflow that builds and removes staging reaches the staging cluster. An image runs only if this repository's build workflow on `main` signed it.
 

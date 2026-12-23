@@ -6,16 +6,7 @@ For the owner and for anyone who takes it over. You work with **issues, labels a
 
 ## The path of every change
 
-```mermaid
-flowchart LR
-  R[Renovate] --> PR[Pull request]
-  A[Coding agent] --> PR
-  P[Person] --> PR
-  PR -->|five checks pass| M[main]
-  M -->|build, scan, sign| S[Staging: starts by itself if it is down]
-  S -->|browser and load test| W[One hour without an incident]
-  W --> C[Production: 10%, 50%, 100%]
-```
+![From commit to production: pull request, five checks, build, staging and its tests, an hour without an incident, promotion, and the production canary, which goes live or is withdrawn](diagrams/delivery.svg)
 
 Application images and chart versions never skip staging. Other changes in `gitops/` reach both environments at the merge. Staging stops by itself when nothing needs it, unless you started it by hand.
 
