@@ -59,13 +59,15 @@ jobs:
             if (problems) core.setFailed(problems);
 
   cost-reminder:
-    if: vars.PROD_UP == 'true' && (github.event.schedule == '17 9 * * 1' || github.event_name == 'workflow_dispatch')
+    if: github.event.schedule == '17 9 * * 1' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       issues: write
     steps:
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PROD_UP: ${{ vars.PROD_UP }}
         with:
           script: |
             const title = 'Reminder: prod is running and costs money';
@@ -73,6 +75,10 @@ jobs:
             // timer.yml starts this every 10 minutes: at most one reminder in 7 days, also if it was closed.
             const {data} = await github.rest.issues.listForRepo({...context.repo, state: 'all', creator: 'github-actions[bot]', sort: 'updated', per_page: 100});
             const issue = data.find(i => i.title === title);
+            if (process.env.PROD_UP !== 'true') { // prod is gone: the reminder is done
+              if (issue?.state === 'open') await github.rest.issues.update({...context.repo, issue_number: issue.number, state: 'closed'});
+              return;
+            }
             const running = n => github.request('PATCH /repos/{owner}/{repo}/issues/{n}', {...context.repo, n, status: 'In progress'}).catch(e => core.warning(e.message));
             if (issue?.state === 'open' && issue.status && issue.status.name !== 'In progress') await running(issue.number);
             if (issue && Date.now() - Date.parse(issue.updated_at) < 7 * 86400e3) return;
