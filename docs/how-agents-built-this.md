@@ -10,6 +10,7 @@ Most of the code, configuration and documentation here was written by AI agents 
 | Coordinator | Opus 5.6 | Plan, contract, briefs, review, every AWS and cluster change, merging, some fixes and documents |
 | Builders: application, Terraform, GitOps, CI/CD, monitoring, incident agent, operations automation | Sonnet 5.6 | One area each, on a branch of its own |
 | Reviewer | Sonnet 5.6 | Compared the work with the contract; could not edit; 7 findings, all fixed |
+| Security reviewer | Opus 5.6, once | Looked for ways to misuse the pipeline, permissions and agents; 7 findings, 6 fixed, 1 listed as a gap |
 
 At most three builders worked at once.
 
@@ -36,4 +37,4 @@ Worth knowing before copying this approach:
 
 ## Agents in operation
 
-Separate from the building, two agents run in this repository today: an on-call agent that reads logs but writes no code, and a coding agent that writes code but reads no logs. Their limits are in the [runbooks](runbooks/README.md) and in [design decision 14](decisions.md#14-an-agent-on-call).
+Separate from the building, this repository has two agents of its own: an on-call agent that reads logs but writes no code, and a coding agent that writes code but reads no logs. The first has repaired staging twice; the second is tested but has had no live run yet. Their limits are in the [runbooks](runbooks/README.md) and in [design decision 14](decisions.md#14-an-agent-on-call).

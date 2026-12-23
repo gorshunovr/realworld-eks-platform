@@ -8,7 +8,7 @@ A continuous delivery platform for a full-stack web application on AWS. The appl
 |---|---|
 | Production | always on; the address and a Grafana login are sent with the submission |
 | Staging | built when needed, then destroyed |
-| Evidence | [`docs/evidence/`](docs/evidence/): restore test, incident and canary drills, image admission |
+| Evidence | [`docs/evidence/`](docs/evidence/): production build and checks, restore test, incident and canary drills, image admission |
 
 ## Architecture
 
