@@ -57,7 +57,7 @@ Elsewhere it only comments a plan. It never repeats the same action in an incide
 **After a rollback** the bad change is still on `main`. Revert it: the next build deploys `main` to staging again. A rollback in prod also marks staging as not verified, so `promote.yml` refuses until a new build passes. Close any promotion pull request that is already open.
 
 ## Asking the agent
-Only the owner can. Label an issue you opened (or an incident) `agent:plan` or `agent:build`; comment on it to continue. Text by anyone else never reaches the model, and an agent label added by anyone else is removed. A person always merges what `agent:build` proposes.
+Only the owner can. Label an issue you opened `agent:plan` or `agent:build`; comment on it to continue. On an incident a comment is enough, and `agent:build` is refused: the on-call agent writes no code. Text by anyone else never reaches the model, and an agent label added by anyone else is removed. What `agent:build` proposes merges by itself if `.github/scripts/merge_gate.py` allows every changed file and all checks pass; otherwise it waits for you.
 
 ## Traces and records
 In the incidents bucket: `runs/<env>/<issue>/<run id>/` holds the full agent trace (90 days), `records/<env>/<date>-issue-<n>.md` the incident record (365 days), written when the incident is resolved or handed over.
