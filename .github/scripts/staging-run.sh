@@ -82,7 +82,7 @@ trap close_access EXIT
 
 run() { # env.sh, showing only progress and errors
   "$root/infra/env.sh" staging "$1" 2>&1 | tee -a "$log" | "$here/redact.sh" |
-    sed -nE '/^== |^waiting|timed out|[eE]rror|^[^ ].*: (Creat|Modif|Destr|Still)|^(Apply|Destroy) complete|" deleted/p'
+    sed -u -nE '/^== |^waiting|timed out|[eE]rror|^[^ ].*: (Creat|Modif|Destr|Still)|^(Apply|Destroy) complete|" deleted/p'
 }
 
 wait_for() { # <minutes> <what> <command that prints what is missing>
