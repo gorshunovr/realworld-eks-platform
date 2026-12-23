@@ -246,7 +246,7 @@ components:
             {{- if .Values.cluster.incidentsBucket }}
             - name: alert-bridge
               webhook_configs:
-                - {url: "http://alert-bridge.monitoring.svc:8080/alerts", send_resolved: false}
+                - {url: "http://alert-bridge.monitoring.svc:8080/alerts", send_resolved: true}
             {{- end }}
           inhibit_rules:
             - source_matchers: [severity="critical"]

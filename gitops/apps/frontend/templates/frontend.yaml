@@ -12,6 +12,10 @@ spec:
   template:
     metadata:
       labels: {app.kubernetes.io/name: frontend}
+      {{- with .Values.restartedAt }}
+      annotations: # set in envs/<env>.yaml to restart the pods
+        rwp/restarted-at: {{ . | quote }}
+      {{- end }}
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 45

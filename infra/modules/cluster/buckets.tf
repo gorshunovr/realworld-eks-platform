@@ -1,9 +1,11 @@
 locals {
+  # expire: key prefix => days; "" is the whole bucket
   buckets = {
-    loki   = { expire_days = var.log_retention_days }
-    backup = { expire_days = var.backup_retention_days }
-    # redacted evidence bundles for alerts; index/ holds only names, for incidents.yml
-    incidents = { expire_days = 30 }
+    loki   = { expire = { "" = var.log_retention_days } }
+    backup = { expire = { "" = var.backup_retention_days } }
+    # bundles/ redacted evidence, index/ names and alert state (for incidents.yml),
+    # runs/ agent traces, records/ incident records
+    incidents = { expire = { "bundles/" = 30, "index/" = 30, "runs/" = 90, "records/" = 365 } }
   }
 }
 
@@ -93,17 +95,27 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
   for_each = local.buckets
   bucket   = aws_s3_bucket.this[each.key].id
   rule {
-    id     = "expire"
+    id     = "abort-uploads"
     status = "Enabled"
     filter {}
-    expiration {
-      days = each.value.expire_days
-    }
-    noncurrent_version_expiration {
-      noncurrent_days = 7
-    }
     abort_incomplete_multipart_upload {
       days_after_initiation = 7
+    }
+  }
+  dynamic "rule" {
+    for_each = each.value.expire
+    content {
+      id     = rule.key == "" ? "expire" : "expire-${trimsuffix(rule.key, "/")}"
+      status = "Enabled"
+      filter {
+        prefix = rule.key
+      }
+      expiration {
+        days = rule.value
+      }
+      noncurrent_version_expiration {
+        noncurrent_days = 7
+      }
     }
   }
   depends_on = [aws_s3_bucket_versioning.this]

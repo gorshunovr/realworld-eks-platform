@@ -38,8 +38,8 @@ EKS 1.36, amd64 only: the organization policy allows only `t2`, `t3` and `t3a` i
 | `kyverno/kyverno-admission-controller` | `kyverno` | pull from ECR `rwp/*`, to check image signatures |
 | `monitoring/alert-bridge` | `alert-bridge` | `PutObject` to bucket `rwp-<env>-incidents-<suffix>` |
 
-- Other roles made in `cluster`: `rwp-<env>-dlm` (Data Lifecycle Manager: daily snapshots, 7 kept, of volumes tagged `rwp-snapshot=rwp-<env>`, which StorageClass `gp3-snapshot` sets) and `rwp-<env>-incident-reader` (GitHub OIDC, only the `agent` environment; `GetObject` on `bundles/*` of the incidents bucket).
-- The incidents bucket expires objects after 30 days. `bundles/` holds redacted evidence; `index/` holds names only and is all that `rwp-ci-plan` may read.
+- Other roles made in `cluster`: `rwp-<env>-dlm` (Data Lifecycle Manager: daily snapshots, 7 kept, of volumes tagged `rwp-snapshot=rwp-<env>`, which StorageClass `gp3-snapshot` sets) and `rwp-<env>-incident-reader` (GitHub OIDC, only the `agent` environment; `GetObject` on `bundles/*`, `PutObject` on `runs/*` and `records/*` of the incidents bucket).
+- The incidents bucket: `bundles/` redacted evidence (30 days); `index/` names and firing or resolved, the only thing `rwp-ci-plan` may read (30 days); `runs/<env>/<issue>/<run id>/` agent traces (90 days); `records/<env>/` incident records (365 days).
 
 - Secrets are generated with ephemeral values and write-only arguments, so they never reach state:
 
@@ -77,8 +77,9 @@ The `argocd` layer installs ArgoCD in namespace `argocd`, one root app that sync
 - The digest lives in `gitops/apps/<app>/envs/<env>.yaml` under `image.digest`. CI writes staging with a deploy key; prod changes only through a promotion pull request.
 - Repository variables: `AWS_REGION`, `ECR_REGISTRY`, `ROLE_PUSH`, `ROLE_PLAN`, `ROLE_APPLY`, `DOMAIN`, `STAGING_UP`, `PROD_UP`. Repository secret: `AWS_ACCOUNT_ID`, which only hides the account ID in logs. GitHub environments: `infra-staging`, `infra-prod`, `release`, `agent`.
 - Required checks: `app`, `frontend`, `terraform`, `gitops`, `security`.
-- `incidents.yml` (every 10 minutes) opens one issue per new incident: alert, environment, severity, runbook, bundle key, nothing else.
-- `agent.yml` (the owner labels an issue `agent:plan` or `agent:build`) runs only when repository variable `AGENT_ENABLED` is `true`. Environment `agent` holds `ANTHROPIC_API_KEY`; the result is pushed with `release`'s `DEPLOY_KEY`. It never changes `.github/`, `.claude/`, `agents/`, `AGENTS.md` or `infra/`.
+- `incidents.yml` (every 10 minutes) keeps one open issue per environment (alert, severity, runbook, bundle key, nothing else), closes it when the alerts stop, and starts `agent.yml` for critical ones and for the warnings about api or frontend listed in `.github/scripts/agent-policy.json`.
+- `agent.yml` runs only when repository variable `AGENT_ENABLED` is `true`, started by `incidents.yml` or by the owner (label `agent:plan` or `agent:build`, or a comment). Environment `agent` holds `ANTHROPIC_API_KEY`; results are pushed with `release`'s `DEPLOY_KEY`. A proposal never changes `.github/`, `.claude/`, `agents/`, `AGENTS.md` or `infra/`.
+- Alone, in the environments of repository variable `AGENT_ACT_ENVS`, the agent may commit to `main`: `image.digest` back to an earlier release, `restartedAt`, or a higher `autoscaling.min` for `api`, one key of one `gitops/apps/<app>/envs/<env>.yaml` per commit, with `Agent-*` trailers. Such a commit keeps a `Source` trailer only for restart and scale, so a rolled-back staging is never promotable.
 
 ## App guide
 `agents/APP.md` is the upstream guide, kept as it was. The app agent updates the parts this project changes (SQLite to PostgreSQL, the JWT secret, start and migrate commands) in the same pull request as the code.

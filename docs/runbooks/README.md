@@ -37,6 +37,29 @@ Revert the commit through a pull request. ArgoCD undoes changes made by hand in 
 Critical means act now. Warning means today.
 
 ## From alert to fix
-The alert bridge saves redacted evidence in a private bucket, and `incidents.yml` opens an issue within about 10 minutes. The issue names the bundle; read it with `aws s3 cp s3://<incidents bucket>/<bundle> -`. The owner may label the issue `agent:plan` or `agent:build` to get a proposal from the agent. A person always merges.
+The alert bridge saves redacted evidence in a private bucket. `incidents.yml` (about every 10 minutes) keeps **one open issue per environment**; further alerts within 24 hours join it as comments. Each names its bundle; read it with `aws s3 cp s3://<incidents bucket>/<bundle> -`. When all its alerts stop, the issue is closed.
 
-Known gap: nobody is paged. Alerts reach Grafana and GitHub issues only.
+## What the agent does alone
+The agent starts by itself for critical alerts, for slow budget burn, and for api or frontend crash looping or degraded. In the environments listed in the repository variable `AGENT_ACT_ENVS` it may, without asking, do one of these per run:
+
+| Action | What it changes in `gitops/apps/<app>/envs/<env>.yaml` |
+|---|---|
+| Roll back api or frontend | `image.digest` to the release before. Refused if the database code differs. |
+| Restart api or frontend | `restartedAt` (api goes through the canary again) |
+| Add api pods | `autoscaling.min`, up only, at most 6 |
+
+Elsewhere it only comments a plan. It never repeats the same action in an incident. When it has nothing left to try it adds `needs-human`, assigns the owner and waits **until the owner comments**. After each action it waits 12 minutes. The limits are in `.github/scripts/agent-policy.json`.
+
+**It cannot loop.** Every action can happen once per incident: each older release, one restart per release, each higher pod minimum. An alert that comes back within 24 hours reopens the same incident with the same history. Its own comments and labels start nothing.
+
+**Stop it:** set the repository variable `AGENT_ENABLED` to anything but `true`, or cancel the run.
+
+**After a rollback** the bad change is still on `main`. Revert it: the next build deploys `main` to staging again. A rollback in prod also marks staging as not verified, so `promote.yml` refuses until a new build passes. Close any promotion pull request that is already open.
+
+## Asking the agent
+Only the owner can. Label an issue you opened (or an incident) `agent:plan` or `agent:build`; comment on it to continue. Text by anyone else never reaches the model, and an agent label added by anyone else is removed. A person always merges what `agent:build` proposes.
+
+## Traces and records
+In the incidents bucket: `runs/<env>/<issue>/<run id>/` holds the full agent trace (90 days), `records/<env>/<date>-issue-<n>.md` the incident record (365 days), written when the incident is resolved or handed over.
+
+Known gap: nobody is paged. A handover assigns and mentions the owner in the issue, no more.

@@ -1,0 +1,16 @@
+{
+  "autostart": {
+    "severity": ["critical"],
+    "alerts": ["APIAvailabilityBurnSlow", "APILatencyBurnSlow"],
+    "alerts_about_our_apps": ["PodCrashLooping", "ArgoCDAppDegraded"]
+  },
+  "environments": ["staging", "prod"],
+  "actions": {
+    "rollback": ["api", "frontend"],
+    "restart": ["api", "frontend"],
+    "scale": ["api"]
+  },
+  "api_min_replicas_ceiling": 6,
+  "settle_minutes": 12,
+  "window_hours": 24
+}
