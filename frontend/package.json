@@ -4,7 +4,6 @@
   "license": "MIT",
   "scripts": {
     "ng": "ng",
-    "setup": "git submodule init && git submodule update && bun install",
     "start": "ng serve",
     "build": "ng build",
     "test": "vitest",
@@ -18,22 +17,21 @@
     "test:e2e:report": "playwright show-report",
     "test:e2e:disabled": "cat e2e/DISABLED_TESTS.md",
     "format": "prettier --write \"**/*.{ts,html,css,json,md}\" \"!realworld/**\"",
-    "format:check": "prettier --check \"**/*.{ts,html,css,json,md}\" \"!realworld/**\"",
-    "prepare": "husky install"
+    "format:check": "prettier --check \"**/*.{ts,html,css,json,md}\" \"!realworld/**\""
   },
   "engines": {
     "node": ">=20.11.1"
   },
   "private": true,
   "dependencies": {
-    "@angular/animations": "21.2.12",
-    "@angular/common": "21.2.12",
-    "@angular/compiler": "21.2.12",
-    "@angular/core": "21.2.12",
-    "@angular/forms": "21.2.12",
-    "@angular/platform-browser": "21.2.12",
-    "@angular/platform-browser-dynamic": "21.2.12",
-    "@angular/router": "21.2.12",
+    "@angular/animations": "21.2.28",
+    "@angular/common": "21.2.28",
+    "@angular/compiler": "21.2.28",
+    "@angular/core": "21.2.28",
+    "@angular/forms": "21.2.28",
+    "@angular/platform-browser": "21.2.28",
+    "@angular/platform-browser-dynamic": "21.2.28",
+    "@angular/router": "21.2.28",
     "@rx-angular/cdk": "21.0.0",
     "@rx-angular/template": "21.0.0",
     "marked": "^17.0.1",
@@ -42,21 +40,22 @@
   },
   "devDependencies": {
     "@analogjs/vite-plugin-angular": "^2.2.2",
-    "@angular/build": "21.2.10",
-    "@angular/cli": "21.2.10",
-    "@angular/compiler-cli": "21.2.12",
+    "@angular/build": "21.2.34",
+    "@angular/cli": "21.2.34",
+    "@angular/compiler-cli": "21.2.28",
     "@playwright/test": "^1.65.1",
     "@types/marked": "^6.0.0",
     "@vitest/ui": "^4.0.18",
-    "husky": "^9.1.7",
     "jsdom": "^27.4.0",
-    "lint-staged": "^16.2.7",
     "playwright": "^1.65.1",
     "prettier": "^3.8.1",
     "typescript": "~5.9.3",
-    "vitest": "^4.0.18"
+    "vitest": "^4.0.18",
+    "zone.js": "~0.16.4"
   },
-  "lint-staged": {
-    "*.{ts,html,css,json,md}": "prettier --write"
+  "overrides": {
+    "ng-morph": {
+      "minimatch": "^10.2.5"
+    }
   }
 }

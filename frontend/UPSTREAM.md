@@ -15,4 +15,8 @@ Changes made here:
 - Production build does not inline fonts or critical CSS, so the Content Security
   Policy can forbid inline scripts. Font links use `https://`.
 - Left out: `.github/`, `.husky/`, `.gitmodules`, `CLAUDE.md`.
+- Angular updated to 21.2.28 (CLI 21.2.34), `zone.js` added for the unit tests,
+  `ng-morph`'s `minimatch` overridden to a patched version, husky and lint-staged
+  removed. `test-setup.ts` no longer initializes the test environment a second
+  time.
 - Added: `Dockerfile`, `nginx/`, `compose/`, and `/version.json` in the image.
