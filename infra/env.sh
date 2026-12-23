@@ -94,10 +94,14 @@ drain_cluster() {
       kubectl -n argocd patch "$app" --type=merge \
         -p '{"metadata":{"finalizers":["resources-finalizer.argocd.argoproj.io"]}}'
     done
-    # The Ingress goes first, alone, while external-dns still runs to remove its
-    # records. Without auto-sync the parent can't put it back.
+    # The Ingress goes first, with the app namespace, while external-dns still
+    # runs to remove its records. No app may sync by itself any more: the parent
+    # would put them back, and api and frontend would retry in the missing
+    # namespace. ArgoCD doesn't delete an app during a sync.
     if [ -n "$(kubectl -n argocd get applications.argoproj.io "rwp-$env" --ignore-not-found -o name)" ]; then
-      kubectl -n argocd patch applications.argoproj.io "rwp-$env" --type=merge -p '{"spec":{"syncPolicy":{"automated":null}}}'
+      for app in "applications.argoproj.io/rwp-$env" $(kubectl -n argocd get applications.argoproj.io -o name); do
+        kubectl -n argocd patch "$app" --type=merge -p '{"spec":{"syncPolicy":{"automated":null}}}'
+      done
       kubectl -n argocd delete applications.argoproj.io app-base --ignore-not-found --wait --timeout=10m
       wait_until "load balancers" load_balancers
       wait_until "DNS records" dns_records "$zone" "$host"
