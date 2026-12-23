@@ -71,7 +71,7 @@ func ArticleList(c *gin.Context) {
 	offset := c.Query("offset")
 	articleModels, modelCount, err := FindManyArticle(tag, author, limit, offset, favorited)
 	if err != nil {
-		c.JSON(http.StatusNotFound, common.NewError("articles", errors.New("Invalid param")))
+		c.JSON(http.StatusNotFound, common.NewError("articles", errors.New("invalid param")))
 		return
 	}
 	serializer := ArticlesSerializer{c, articleModels}
@@ -89,7 +89,7 @@ func ArticleFeed(c *gin.Context) {
 	articleUserModel := GetArticleUserModel(myUserModel)
 	articleModels, modelCount, err := articleUserModel.GetArticleFeed(limit, offset)
 	if err != nil {
-		c.JSON(http.StatusNotFound, common.NewError("articles", errors.New("Invalid param")))
+		c.JSON(http.StatusNotFound, common.NewError("articles", errors.New("invalid param")))
 		return
 	}
 	serializer := ArticlesSerializer{c, articleModels}
@@ -305,7 +305,7 @@ func ArticleCommentList(c *gin.Context) {
 	}
 	err = articleModel.getComments()
 	if err != nil {
-		c.JSON(http.StatusNotFound, common.NewError("comments", errors.New("Database error")))
+		c.JSON(http.StatusNotFound, common.NewError("comments", errors.New("database error")))
 		return
 	}
 	serializer := CommentsSerializer{c, articleModel.Comments}
@@ -314,7 +314,7 @@ func ArticleCommentList(c *gin.Context) {
 func TagList(c *gin.Context) {
 	tagModels, err := getAllTags()
 	if err != nil {
-		c.JSON(http.StatusNotFound, common.NewError("articles", errors.New("Invalid param")))
+		c.JSON(http.StatusNotFound, common.NewError("articles", errors.New("invalid param")))
 		return
 	}
 	serializer := TagsSerializer{c, tagModels}

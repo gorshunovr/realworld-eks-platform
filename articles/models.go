@@ -162,9 +162,9 @@ func FindOneComment(condition *CommentModel) (CommentModel, error) {
 	return model, err
 }
 
-func (self *ArticleModel) getComments() error {
+func (article *ArticleModel) getComments() error {
 	db := common.GetDB()
-	err := db.Preload("Author.UserModel").Model(self).Order("created_at, id").Association("Comments").Find(&self.Comments)
+	err := db.Preload("Author.UserModel").Model(article).Order("created_at, id").Association("Comments").Find(&article.Comments)
 	return err
 }
 
@@ -249,7 +249,7 @@ func FindManyArticle(tag, author, limit, offset, favorited string) ([]ArticleMod
 	return models, int(count64), err
 }
 
-func (self *ArticleUserModel) GetArticleFeed(limit, offset string) ([]ArticleModel, int, error) {
+func (articleUser *ArticleUserModel) GetArticleFeed(limit, offset string) ([]ArticleModel, int, error) {
 	db := common.GetDB()
 	models := make([]ArticleModel, 0)
 	var count int
@@ -264,7 +264,7 @@ func (self *ArticleUserModel) GetArticleFeed(limit, offset string) ([]ArticleMod
 	}
 
 	tx := db.Begin()
-	followings := self.UserModel.GetFollowings()
+	followings := articleUser.UserModel.GetFollowings()
 
 	// Batch get ArticleUserModel IDs to avoid N+1 query
 	if len(followings) > 0 {
