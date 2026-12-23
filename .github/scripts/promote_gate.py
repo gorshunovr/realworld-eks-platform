@@ -250,7 +250,7 @@ def main_decide():
             commits, lambda sha: repo_api("GET", f"/commits/{sha}/pulls"))
     decision, why = decide(facts, datetime.datetime.now(datetime.timezone.utc))
     print(f"::notice::{decision}: {why}")
-    output(decision=decision, commit=commit)
+    output(decision=decision, commit=commit, why=why)
 
 
 if __name__ == "__main__":

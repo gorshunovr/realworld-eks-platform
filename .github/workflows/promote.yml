@@ -29,6 +29,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: release
+    outputs:
+      why: ${{ steps.gate.outputs.why }}
     permissions:
       checks: read
       contents: write # merge the promotion when its checks passed
@@ -97,3 +99,24 @@ jobs:
           echo "::notice::promotion #$number: checks $state"
           [ "$state" = success ] || exit 0
           gh api -X PUT "repos/$REPO/pulls/$number/merge" -f sha="$head" -f merge_method=squash --jq .message
+
+  # Tells the issues of merged changes where their change is.
+  progress:
+    needs: promote
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      statuses: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HOST: ${{ vars.DOMAIN }}
+          WHY: ${{ needs.promote.outputs.why }}
+        run: python3 -I -B .github/scripts/progress.py
