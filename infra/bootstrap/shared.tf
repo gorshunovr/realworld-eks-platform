@@ -1,5 +1,7 @@
 # Survives every environment teardown.
 resource "aws_route53_zone" "main" {
+  #checkov:skip=CKV2_AWS_38:DNSSEC needs a DS record in a parent zone this code does not manage; listed as a known gap
+  #checkov:skip=CKV2_AWS_39:query logs would cost money and nobody would read them
   name = var.domain
   lifecycle {
     prevent_destroy = true
@@ -22,8 +24,8 @@ resource "aws_ecr_lifecycle_policy" "app" {
   policy = jsonencode({
     rules = [{
       rulePriority = 1
-      description  = "Keep the newest 100 artifacts, signatures included"
-      selection    = { tagStatus = "any", countType = "imageCountMoreThan", countNumber = 100 }
+      description  = "Keep the newest 1000 artifacts; signatures and SBOMs count too, and prod may run an old image"
+      selection    = { tagStatus = "any", countType = "imageCountMoreThan", countNumber = 1000 }
       action       = { type = "expire" }
     }]
   })

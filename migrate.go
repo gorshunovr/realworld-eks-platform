@@ -2,6 +2,11 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -83,7 +88,11 @@ func grantAppRole(db *gorm.DB, user, password, database string) error {
 	if exists {
 		verb = "ALTER"
 	}
-	if err := execFormat(verb+" ROLE %I WITH LOGIN PASSWORD %L", user, password); err != nil {
+	verifier, err := scramVerifier(password)
+	if err != nil {
+		return fmt.Errorf("hash password: %w", err)
+	}
+	if err := execFormat(verb+" ROLE %I WITH LOGIN PASSWORD %L", user, verifier); err != nil {
 		return fmt.Errorf("%s role: %w", verb, err)
 	}
 
@@ -103,4 +112,26 @@ func grantAppRole(db *gorm.DB, user, password, database string) error {
 		}
 	}
 	return nil
+}
+
+// scramVerifier hashes the password the way PostgreSQL stores it (RFC 5803).
+// The statement that sets it can end up in a log; the password must not.
+func scramVerifier(password string) (string, error) {
+	const iterations = 4096
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return "", err
+	}
+	salted, err := pbkdf2.Key(sha256.New, password, salt, iterations, sha256.Size)
+	if err != nil {
+		return "", err
+	}
+	sign := func(message string) []byte {
+		mac := hmac.New(sha256.New, salted)
+		mac.Write([]byte(message))
+		return mac.Sum(nil)
+	}
+	storedKey := sha256.Sum256(sign("Client Key"))
+	b64 := base64.StdEncoding.EncodeToString
+	return fmt.Sprintf("SCRAM-SHA-256$%d:%s$%s:%s", iterations, b64(salt), b64(storedKey[:]), b64(sign("Server Key"))), nil
 }

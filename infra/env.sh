@@ -60,9 +60,16 @@ karpenter_instances() {
 # Kubernetes made load balancers, instances and volumes that Terraform doesn't
 # know about. They must go while their controllers still run.
 drain_cluster() {
-  if ! aws eks describe-cluster --region "$region" --name "rwp-$env" >/dev/null 2>&1; then
-    echo "no cluster rwp-$env (or no access); skipping the drain"
-    return 0
+  # Skip only when AWS says the cluster doesn't exist. Any other failure must
+  # stop here, or the destroy would orphan load balancers, volumes and nodes.
+  local err
+  if ! err=$(aws eks describe-cluster --region "$region" --name "rwp-$env" 2>&1 >/dev/null); then
+    if grep -q ResourceNotFoundException <<<"$err"; then
+      echo "no cluster rwp-$env; nothing to drain"
+      return 0
+    fi
+    echo "can't check cluster rwp-$env, stopping: $err" >&2
+    return 1
   fi
   local vpc
   vpc=$(aws eks describe-cluster --region "$region" --name "rwp-$env" \
@@ -87,6 +94,14 @@ drain_cluster() {
       kubectl -n argocd patch "$app" --type=merge \
         -p '{"metadata":{"finalizers":["resources-finalizer.argocd.argoproj.io"]}}'
     done
+    # The Ingress goes first, alone, while external-dns still runs to remove its
+    # records. Without auto-sync the parent can't put it back.
+    if [ -n "$(kubectl -n argocd get applications.argoproj.io "rwp-$env" --ignore-not-found -o name)" ]; then
+      kubectl -n argocd patch applications.argoproj.io "rwp-$env" --type=merge -p '{"spec":{"syncPolicy":{"automated":null}}}'
+      kubectl -n argocd delete applications.argoproj.io app-base --ignore-not-found --wait --timeout=10m
+      wait_until "load balancers" load_balancers
+      wait_until "DNS records" dns_records "$zone" "$host"
+    fi
     kubectl -n argocd delete applications.argoproj.io "rwp-$env" --ignore-not-found --wait --timeout=20m
   fi
 

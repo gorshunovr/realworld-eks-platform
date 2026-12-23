@@ -48,7 +48,7 @@ resource "aws_s3_bucket_public_access_block" "this" {
   restrict_public_buckets = true
 }
 
-data "aws_iam_policy_document" "tls_only" {
+data "aws_iam_policy_document" "bucket" {
   for_each = local.buckets
   statement {
     sid       = "DenyPlaintext"
@@ -65,12 +65,23 @@ data "aws_iam_policy_document" "tls_only" {
       values   = ["false"]
     }
   }
+  # Pull requests can use this role. It may read settings, never dumps or logs.
+  statement {
+    sid       = "DenyDataToCiPlan"
+    effect    = "Deny"
+    actions   = ["s3:GetObject*"]
+    resources = ["${aws_s3_bucket.this[each.key].arn}/*"]
+    principals {
+      type        = "AWS"
+      identifiers = ["${local.iam_arn}:role/rwp-ci-plan"]
+    }
+  }
 }
 
 resource "aws_s3_bucket_policy" "this" {
   for_each   = local.buckets
   bucket     = aws_s3_bucket.this[each.key].id
-  policy     = data.aws_iam_policy_document.tls_only[each.key].json
+  policy     = data.aws_iam_policy_document.bucket[each.key].json
   depends_on = [aws_s3_bucket_public_access_block.this]
 }
 

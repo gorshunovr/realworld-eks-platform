@@ -108,6 +108,7 @@ resource "aws_elasticache_subnet_group" "this" {
 }
 
 resource "aws_elasticache_replication_group" "this" {
+  #checkov:skip=CKV2_AWS_50:failover is on in prod; staging runs one node on purpose
   #checkov:skip=CKV_AWS_31:TLS is required and the AUTH token set; checkov doesn't know auth_token_wo
   #checkov:skip=CKV_AWS_191:AWS-managed encryption; it is a cache
   replication_group_id = "${local.name}-valkey"

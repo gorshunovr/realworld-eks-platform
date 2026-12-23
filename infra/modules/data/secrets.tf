@@ -27,13 +27,19 @@ resource "aws_secretsmanager_secret_version" "db_app" {
 }
 
 resource "aws_secretsmanager_secret_version" "db_master" {
+  # Not secret, but write-only too: a plan then never has to read a secret value.
   secret_id = aws_secretsmanager_secret.this["db-master"].id
-  secret_string = jsonencode({
+  secret_string_wo = jsonencode({
     host       = aws_db_instance.this.address
     port       = tostring(aws_db_instance.this.port)
     dbname     = local.db_name
     secret_arn = aws_db_instance.this.master_user_secret[0].secret_arn
   })
+  secret_string_wo_version = var.secret_version
+
+  lifecycle {
+    replace_triggered_by = [aws_db_instance.this.id]
+  }
 }
 
 # The same ephemeral value as the replication group's AUTH token. If an apply
