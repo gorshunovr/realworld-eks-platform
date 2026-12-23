@@ -1,1 +1,5 @@
-# No database operation is running. agent.yml writes here (docs/runbooks/backup.md).
+# Written by agent.yml; emptied when the operation ends.
+id: "20261223143259-46"
+type: restore
+source: latest-dump
+requested: 1798036379
