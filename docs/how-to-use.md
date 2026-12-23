@@ -96,7 +96,8 @@ kubectl -n argocd port-forward svc/argocd-server 8443:443
 
 | Secret | Holds |
 |---|---|
-| `rwp/<env>/grafana` | Grafana login |
+| `rwp/<env>/grafana` | Grafana login of the administrator. Never share it |
+| `rwp/<env>/grafana-viewer` | Read-only Grafana login, for other people. Holders can also read all pod logs |
 | `rwp/<env>/db-app`, `rwp/<env>/db-master` | the application's database login; where the administrator's is. The database accepts connections only from the cluster |
 | `rwp/<env>/valkey`, `rwp/<env>/jwt` | cache password, key that signs user sessions |
 | GitHub: `ANTHROPIC_API_KEY` in `agent` and `coder` | the agents' keys. GitHub never shows them again; replace them under Settings → Environments |
