@@ -1,21 +1,36 @@
-# CI/CD Setup Instructions
+# Pipeline setup
 
-## Codecov Integration
+| Workflow | When | What |
+|---|---|---|
+| `ci.yml` | pull requests, `main` | required checks `app`, `frontend`, `terraform`, `gitops`, `security` |
+| `build.yml` | app changes on `main` | build, scan, push, sign, write the digests to staging |
+| `staging-verify.yml` | digest commit | Playwright and k6 against staging, status `staging-verified` |
+| `promote.yml` | manual | pull request copying the verified digests to prod |
+| `infra.yml` | `infra/` pull requests, manual | plan; apply `network`, `cluster`, `data` |
+| `uptime.yml` | every 15 minutes, weekly | issue while prod is down; cost reminder |
+| `spec.yml` | weekly | API spec against upstream HEAD |
 
-To enable code coverage reporting to Codecov:
+`build.yml` must keep its name and path: they are the signing identity Kyverno checks.
 
-1. Sign up or log in to [Codecov](https://codecov.io/)
-2. Add this repository to your Codecov account
-3. Generate a Codecov token for this repository
-4. Add the token as a GitHub repository secret:
-   - Go to repository Settings → Secrets and variables → Actions
-   - Click "New repository secret"
-   - Name: `CODECOV_TOKEN`
-   - Value: Paste your Codecov token
-   - Click "Add secret"
+## Repository settings
 
-Once the secret is configured, the CI workflow will automatically upload coverage reports to Codecov after test runs on Go 1.23.
+**Variables:** `AWS_REGION`, `ECR_REGISTRY`, `ROLE_PUSH`, `ROLE_PLAN`, `ROLE_APPLY`, `DOMAIN` (prod host; staging is `staging.` in front), `STAGING_UP`, `PROD_UP`.
 
-## Note
+**Repository secret:** `AWS_ACCOUNT_ID`, only so that GitHub hides it in logs.
 
-The CI workflow is designed to work even without the Codecov token. Tests and other checks will still run successfully; only the coverage upload may have reduced functionality if the token is not configured.
+**Environments**, all limited to the `main` branch:
+
+| Environment | Secrets | Reviewers |
+|---|---|---|
+| `release` | `DEPLOY_KEY`: private half of a deploy key with write access | none |
+| `infra-staging`, `infra-prod` | `OPERATOR_CIDRS`, a JSON list of CIDRs | yourself |
+
+**Ruleset for `main`:** require a pull request and the five checks; block force pushes; bypass list: **Deploy keys** (for the digest commit).
+
+**Actions:** allow GitHub Actions to create pull requests (for `promote.yml`); require approval for workflows from outside collaborators.
+
+**Renovate:** install the Renovate app on the repository; it reads `.github/renovate.json`. The tool versions and hashes in `.github/scripts/install-tools.sh` are raised by hand.
+
+## k6 baseline
+
+`tests/perf/baseline.json` starts without numbers, so nothing is compared. Copy the values printed by the first good staging run into `baseline`, and change `mode` to `block` once the numbers are stable.
