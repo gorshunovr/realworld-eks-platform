@@ -1,6 +1,6 @@
 # Rules for agents
 
-This repo is a RealWorld app (Go API, Angular frontend) on EKS, with its infrastructure and GitOps config. Read `agents/CONTRACT.md` before you write anything.
+This repo is a RealWorld app (Go API, Angular frontend) on EKS, with its infrastructure and GitOps config. Read `agents/CONTRACT.md` before you write anything. If you touch the Go code, also read `agents/APP.md`: the original project's guide to its structure, commands, GORM patterns and API. Where the two disagree, the contract wins.
 
 1. Edit only the folders in your brief. Work on your own branch and commit there; never push to `main`.
 2. Never run anything that touches AWS or a live cluster. Only the coordinator does. A hook enforces this.
@@ -18,4 +18,4 @@ This repo is a RealWorld app (Go API, Angular frontend) on EKS, with its infrast
 | `gitops/` | everything ArgoCD applies |
 | `.github/`, `tests/` | pipelines and tests |
 | `docs/` | decisions, runbooks, evidence |
-| `agents/` | contract, status, how the agents work |
+| `agents/` | contract, app guide, status, how the agents work |

@@ -69,3 +69,6 @@ The `argocd` layer installs ArgoCD, one root app, and the in-cluster ArgoCD clus
 - The digest lives in `gitops/apps/<app>/envs/<env>.yaml` under `image.digest`. CI writes staging with a deploy key; prod changes only through a promotion pull request.
 - Repository variables: `AWS_REGION`, `ECR_REGISTRY`, `ROLE_PUSH`, `ROLE_PLAN`, `ROLE_APPLY`, `STAGING_UP`. GitHub environments: `infra-staging`, `infra-prod`, `release`, `agent`.
 - Required checks: `app`, `frontend`, `terraform`, `gitops`, `security`.
+
+## App guide
+`agents/APP.md` is the upstream guide, kept as it was. The app agent updates the parts this project changes (SQLite to PostgreSQL, the JWT secret, start and migrate commands) in the same pull request as the code.
