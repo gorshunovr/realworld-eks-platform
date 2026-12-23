@@ -14,6 +14,8 @@ run-name: >-
 #   act      incidents: no model; validates one of rollback, restart, scale and commits it
 #   propose  agent:plan and agent:build: no model; comments or opens a pull request
 #   finish   incidents: hands over a failed run, stores the incident record
+#   op-*     a database backup or restore the owner asked for: no model; op-start checks the
+#            request and commits it, op-watch reads the Job's report, op-end removes it
 # The gate job runs only code from main and compares numeric user ids, so a stranger's
 # comment starts no job; that is why the scanner's warning about issue_comment is accepted.
 on: # zizmor: ignore[dangerous-triggers]
@@ -83,6 +85,8 @@ jobs:
       bundles: ${{ steps.check.outputs.bundles }}
       input: ${{ steps.check.outputs.input }}
       bucket: ${{ steps.bucket.outputs.bucket }}
+      ops: ${{ steps.check.outputs.ops }}
+      cutoff: ${{ steps.check.outputs.cutoff }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -130,6 +134,7 @@ jobs:
       MODE: ${{ needs.gate.outputs.mode }}
     outputs:
       result: ${{ steps.collect.outputs.result }}
+      operation: ${{ steps.collect.outputs.operation }}
       turns: ${{ steps.model.outputs.turns }}
       cost: ${{ steps.model.outputs.cost }}
       sha: ${{ steps.input.outputs.sha }}
@@ -169,6 +174,7 @@ jobs:
         id: model
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPS: ${{ needs.gate.outputs.ops }}
         run: |
           : "${ANTHROPIC_API_KEY:?add the ANTHROPIC_API_KEY secret to the agent environment}"
           input=$RUNNER_TEMP/input
@@ -177,6 +183,15 @@ jobs:
             build)
               tools=Read,Grep,Glob,Edit,Write
               task="Make the smallest change to this repository that fixes the problem. Do not copy anything from the evidence into files. Do not change .github, .claude, agents, AGENTS.md or infra; such a change is rejected."
+              if [ "$OPS" = true ]; then
+                task="$task
+          But if what the owner asks for now is a backup or a restore of the database, change no files and
+          answer with one JSON object and nothing else, no code fence, with exactly these keys:
+          {\"operation\": \"backup\" or \"restore\", \"env\": \"staging\" or \"prod\", \"source\": null for a backup, else
+          \"latest-dump\", \"before-last-restore\" (to undo a restore) or \"point-in-time\",
+          \"time\": null, or for point-in-time a time like \"2026-01-02T03:04Z\"}
+          Never do this if the records show that this issue already had its operation."
+              fi
               ;;
             incident)
               task="This is a live incident. Read docs/runbooks, the evidence files, $input/gitlog.txt (the last changes to what is deployed) and the actions already taken in $input/issue.md. Choose at most one action:
@@ -243,6 +258,7 @@ jobs:
         id: collect
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPS: ${{ needs.gate.outputs.ops }}
         run: |
           result=$RUNNER_TEMP/result
           if [ "$MODE" = build ]; then
@@ -258,6 +274,17 @@ jobs:
           fi
           [ "$(wc -c <"$result")" -le 100000 ] || { echo "::error::the result is larger than 100 kB"; exit 1; }
           echo "result=$(base64 -w0 "$result")" >>"$GITHUB_OUTPUT"
+          # No change to any file, but an answer that names an operation.
+          if [ "$OPS" = true ] && [ ! -s "$result" ]; then
+            jq -r .result "$RUNNER_TEMP/out.json" >"$RUNNER_TEMP/answer"
+            if grep -qF -- "$ANTHROPIC_API_KEY" "$RUNNER_TEMP/answer"; then
+              echo "::error::the answer contains the API key; dropped"
+              exit 1
+            fi
+            if grep -q '"operation"' "$RUNNER_TEMP/answer" && [ "$(wc -c <"$RUNNER_TEMP/answer")" -le 2000 ]; then
+              echo "operation=$(base64 -w0 "$RUNNER_TEMP/answer")" >>"$GITHUB_OUTPUT"
+            fi
+          fi
 
   act:
     needs: [gate, think]
@@ -335,7 +362,9 @@ jobs:
 
   propose:
     needs: [gate, think]
-    if: needs.gate.outputs.mode == 'plan' || needs.gate.outputs.mode == 'build'
+    if: >-
+      (needs.gate.outputs.mode == 'plan' || needs.gate.outputs.mode == 'build') &&
+      needs.think.outputs.operation == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: release
@@ -416,3 +445,110 @@ jobs:
         run: |
           git commit -q --allow-empty -m "ci: run the required checks"
           git push -q origin "$BRANCH"
+
+  op-start:
+    needs: [gate, think]
+    if: needs.gate.outputs.ops == 'true' && needs.think.outputs.operation != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: release
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      id: ${{ steps.start.outputs.id }}
+      env: ${{ steps.start.outputs.env }}
+      decision: ${{ steps.start.outputs.decision }}
+      requested: ${{ steps.start.outputs.requested }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked]
+        with:
+          ref: main
+          fetch-depth: 0
+          ssh-key: ${{ secrets.DEPLOY_KEY }}
+      - name: Check the request and commit it
+        id: start
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          OWNER_ID: ${{ github.repository_owner_id }}
+          AGENT_ENABLED: ${{ vars.AGENT_ENABLED }}
+          STAGING_UP: ${{ vars.STAGING_UP }}
+          PROD_UP: ${{ vars.PROD_UP }}
+          RESTORE_ENVS: ${{ vars.RESTORE_ENVS }}
+          ISSUE: ${{ needs.gate.outputs.issue }}
+          CUTOFF: ${{ needs.gate.outputs.cutoff }}
+          OPERATION: ${{ needs.think.outputs.operation }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 -I -B .github/scripts/agent_cli.py op-start
+
+  # No environment: the read-only plan role trusts only jobs of main without one.
+  op-watch:
+    needs: op-start
+    if: needs.op-start.outputs.id != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      id-token: write
+    env:
+      ACCOUNT_MASK: ${{ secrets.AWS_ACCOUNT_ID }}
+    outputs:
+      report: ${{ steps.watch.outputs.report }}
+      safety: ${{ steps.watch.outputs.safety }}
+    steps:
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.ROLE_PLAN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+      - name: Wait for the Job's report
+        id: watch
+        env:
+          ENVIRONMENT: ${{ needs.op-start.outputs.env }}
+          ID: ${{ needs.op-start.outputs.id }}
+        run: |
+          bucket=$(aws s3api list-buckets --query "Buckets[?starts_with(Name, 'rwp-$ENVIRONMENT-backup-')].Name | [0]" --output text)
+          [ "$bucket" != None ] || { echo "::error::no backup bucket"; exit 1; }
+          # ArgoCD notices the commit within 3 minutes; the Job may run for 15.
+          for _ in $(seq 80); do
+            if aws s3 cp "s3://$bucket/ops/$ID.json" "$RUNNER_TEMP/report.json" --only-show-errors 2>/dev/null; then
+              echo "report=$(base64 -w0 "$RUNNER_TEMP/report.json")" >>"$GITHUB_OUTPUT"
+              break
+            fi
+            sleep 15
+          done
+          found=$(aws s3api list-objects-v2 --bucket "$bucket" --prefix "pre-restore/$ID.dump" --query 'Contents[0].Key' --output text)
+          [ "$found" = None ] || echo "safety=true" >>"$GITHUB_OUTPUT"
+
+  # Always, once a Job was committed: it must not stay, and someone must hear how it ended.
+  op-end:
+    needs: [gate, op-start, op-watch]
+    if: always() && needs.op-start.outputs.id != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked]
+        with:
+          ref: main
+          fetch-depth: 0
+          ssh-key: ${{ secrets.DEPLOY_KEY }}
+      - name: Remove the Job from git, check the API, report
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ISSUE: ${{ needs.gate.outputs.issue }}
+          ENVIRONMENT: ${{ needs.op-start.outputs.env }}
+          OPERATION_ID: ${{ needs.op-start.outputs.id }}
+          DECISION: ${{ needs.op-start.outputs.decision }}
+          REQUESTED: ${{ needs.op-start.outputs.requested }}
+          REPORT: ${{ needs.op-watch.outputs.report }}
+          SAFETY: ${{ needs.op-watch.outputs.safety }}
+          HOST: ${{ needs.op-start.outputs.env == 'staging' && format('staging.{0}', vars.DOMAIN) || vars.DOMAIN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 -I -B .github/scripts/agent_cli.py op-finish

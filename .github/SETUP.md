@@ -14,7 +14,7 @@
 
 ## Repository settings
 
-**Variables:** `AWS_REGION`, `ECR_REGISTRY`, `ROLE_PUSH`, `ROLE_PLAN`, `ROLE_APPLY`, `DOMAIN` (prod host; staging is `staging.` in front), `STAGING_UP`, `PROD_UP`, `AGENT_ENABLED` (`true` lets the agent run), `AGENT_ACT_ENVS` (where it may act alone, for example `staging prod`; elsewhere it only comments a plan).
+**Variables:** `AWS_REGION`, `ECR_REGISTRY`, `ROLE_PUSH`, `ROLE_PLAN`, `ROLE_APPLY`, `DOMAIN` (prod host; staging is `staging.` in front), `STAGING_UP`, `PROD_UP`, `AGENT_ENABLED` (`true` lets the agent run), `AGENT_ACT_ENVS` (where it may act alone, for example `staging prod`; elsewhere it only comments a plan), `RESTORE_ENVS` (where a restore you ask for may run, for example `staging`; empty = nowhere, `docs/runbooks/backup.md`).
 
 **Repository secret:** `AWS_ACCOUNT_ID`, only so that GitHub hides it in logs.
 

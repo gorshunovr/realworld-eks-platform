@@ -11,7 +11,8 @@ What a real production service would need and this exercise leaves out on purpos
 
 ## Resilience
 - One region and one AWS account. The organization's policy allows only `us-east-1`.
-- A restore is tested up to a working copy of the data. Pointing the app at the copy is a manual step.
+- A point-in-time restore is manual: a new instance, then point the app at it. The agent restores only from dumps, into the live database, with the API unavailable meanwhile. Alerts may fire during it. A deployment that syncs in the middle of a restore runs `api migrate`, which lets the app write again early.
+- The dumps the agent restores from are up to a day old unless someone asked for a backup first.
 - AWS Backup is blocked by the organization, so RDS backups, S3 dumps and scheduled disk snapshots replace it. There is no copy in another account.
 
 ## Security

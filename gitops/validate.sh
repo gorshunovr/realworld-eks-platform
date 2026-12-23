@@ -96,6 +96,15 @@ diff <(yq '.spec.template.spec.source.helm.values' bootstrap/appset.yaml | sed -
 
 conform bootstrap/*.yaml "$OUT"/staging/*.yaml "$OUT"/prod/*.yaml
 
+# The api chart with a database operation in it (operations/<env>.yaml is normally empty).
+for op in backup restore; do
+  rm -rf "$OUT/op" && cp -R apps/api "$OUT/op"
+  printf 'id: "20260101000000-1"\ntype: %s\nsource: latest-dump\nrequested: 1767225600\n' "$op" >"$OUT/op/operations/staging.yaml"
+  helm template api "$OUT/op" -n app -f "$OUT/op/envs/staging.yaml" -f "$OUT/staging/apps/api.values" >"$OUT/op-$op.yaml"
+  grep -q "name: db-op-20260101000000-1" "$OUT/op-$op.yaml"
+  conform "$OUT/op-$op.yaml"
+done
+
 # Alert rules and dashboard queries (promtool).
 platform/monitoring/tests/check.sh
 

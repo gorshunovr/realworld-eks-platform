@@ -1,0 +1,156 @@
+{{- /*
+A backup or restore the owner asked for. operations/<env>.yaml is normally empty; agent.yml
+writes it, waits for ops/<id>.json in the backup bucket, and empties it, which removes all
+of this. The sync that removes it runs `api migrate`, which also lets the app log in again.
+The pods carry the db-backup label: same network policies.
+*/ -}}
+{{- $op := .Files.Get (printf "operations/%s.yaml" (required "cluster.env" .Values.cluster.env)) | fromYaml }}
+{{- if $op.id }}
+{{- $env := .Values.cluster.env }}
+{{- $restore := eq $op.type "restore" }}
+{{- $common := dict "root" . "op" $op }}
+{{- if $restore }}
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: db-restore} # Pod Identity: read dumps, write the report
+automountServiceAccountToken: false
+---
+# The database owner's password, only while a restore runs.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: db-restore}
+spec:
+  secretStoreRef: {kind: ClusterSecretStore, name: aws}
+  data:
+    {{- $arn := required "db_master_secret_arn annotation on the cluster secret" .Values.cluster.dbMasterSecretArn }}
+    - {secretKey: PGUSER, remoteRef: {key: {{ $arn | quote }}, property: username}}
+    - {secretKey: PGPASSWORD, remoteRef: {key: {{ $arn | quote }}, property: password}}
+    - {secretKey: PGHOST, remoteRef: {key: rwp/{{ $env }}/db-master, property: host}}
+    - {secretKey: PGPORT, remoteRef: {key: rwp/{{ $env }}/db-master, property: port}}
+    - {secretKey: PGDATABASE, remoteRef: {key: rwp/{{ $env }}/db-master, property: dbname}}
+    - {secretKey: APP_USER, remoteRef: {key: rwp/{{ $env }}/db-app, property: username}}
+---
+{{- end }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: db-op-{{ $op.id }}
+spec:
+  backoffLimit: 0 # never a second attempt on its own
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: db-backup}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ ternary "db-restore" "db-backup" $restore }}
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "api.podSecurityContext" 10001 | nindent 8 }}
+      volumes:
+        - name: work
+          emptyDir: {sizeLimit: 10Gi}
+      {{- if $restore }}
+      initContainers:
+        - name: fetch
+          {{- include "api.opAws" $common | nindent 10 }}
+          args:
+            - |
+              [ $(($(date +%s) - REQUESTED)) -lt 1800 ] || { echo "the request is old; not running it"; exit 1; }
+              aws s3api put-object --bucket "$BUCKET" --key "ops/$ID/started" --if-none-match '*' >/dev/null
+              prefix=postgres/
+              [ "$SOURCE" = latest-dump ] || prefix=pre-restore/
+              key=$(aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "$prefix" \
+                --query 'sort_by(Contents, &LastModified)[-1].Key' --output text)
+              case $key in "$prefix"*.dump) ;; *) echo "no dump under $prefix"; exit 1 ;; esac
+              aws s3 cp "s3://$BUCKET/$key" /work/source.dump --only-show-errors
+              echo "$key" >/work/source.key
+              aws s3api head-object --bucket "$BUCKET" --key "$key" --query LastModified --output text >/work/source.time
+              echo "pre-restore/$ID.dump" >/work/safety.key
+        - name: stop-and-dump
+          {{- include "api.opPostgres" $common | nindent 10 }}
+          args:
+            - |
+              {{- .Files.Get "files/db-stop-and-dump.sh" | nindent 14 }}
+        - name: keep
+          {{- include "api.opAws" $common | nindent 10 }}
+          args:
+            - |
+              # No restore before the safety copy is in the bucket, complete.
+              aws s3 cp /work/before.dump "s3://$BUCKET/pre-restore/$ID.dump" --only-show-errors
+              size=$(aws s3api head-object --bucket "$BUCKET" --key "pre-restore/$ID.dump" --query ContentLength --output text)
+              [ "$size" -eq "$(wc -c </work/before.dump)" ]
+        - name: restore
+          {{- include "api.opPostgres" $common | nindent 10 }}
+          args:
+            - |
+              {{- .Files.Get "files/db-restore.sh" | nindent 14 }}
+      containers:
+        - name: report
+          {{- include "api.opAws" $common | nindent 10 }}
+          args:
+            - aws s3 cp /work/report.json "s3://$BUCKET/ops/$ID.json" --only-show-errors
+      {{- else }}
+      initContainers:
+        - name: dump
+          image: {{ .Values.backup.postgresImage }}
+          command: [pg_dump, --format=custom, --file=/work/db.dump]
+          env:
+            - {name: PGSSLMODE, value: require}
+            {{- include "api.secretEnv" (list "db-app" (dict "PGHOST" "host" "PGPORT" "port" "PGDATABASE" "dbname" "PGUSER" "username" "PGPASSWORD" "password")) | nindent 12 }}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          securityContext:
+            {{- include "api.securityContext" . | nindent 12 }}
+          volumeMounts:
+            - {name: work, mountPath: /work}
+      containers:
+        - name: upload
+          {{- include "api.opAws" $common | nindent 10 }}
+          args:
+            - |
+              [ $(($(date +%s) - REQUESTED)) -lt 1800 ] || { echo "the request is old; not running it"; exit 1; }
+              key="postgres/$(date -u +%Y/%m/%d/%H%M%SZ).dump"
+              aws s3 cp /work/db.dump "s3://$BUCKET/$key" --only-show-errors
+              printf '{"dump":"%s","bytes":%d,"time":"%s"}\n' "$key" "$(wc -c </work/db.dump)" \
+                "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >/work/report.json
+              aws s3 cp /work/report.json "s3://$BUCKET/ops/$ID.json" --only-show-errors
+      {{- end }}
+{{- end }}
+
+{{- define "api.opAws" -}}
+image: {{ .root.Values.backup.awsImage }}
+command: [/bin/sh, -ec]
+env:
+  - {name: BUCKET, value: {{ required "backupBucket" .root.Values.cluster.backupBucket | quote }}}
+  - {name: AWS_REGION, value: {{ .root.Values.cluster.region }}}
+  - {name: HOME, value: /work}
+  - {name: ID, value: {{ .op.id | quote }}}
+  - {name: SOURCE, value: {{ .op.source | quote }}}
+  - {name: REQUESTED, value: {{ .op.requested | int64 | quote }}}
+resources:
+  requests: {cpu: 100m, memory: 128Mi}
+  limits: {cpu: "1", memory: 512Mi}
+securityContext:
+  {{- include "api.securityContext" . | nindent 2 }}
+volumeMounts:
+  - {name: work, mountPath: /work}
+{{- end }}
+
+{{- define "api.opPostgres" -}}
+image: {{ .root.Values.backup.postgresImage }}
+command: [/bin/sh, -ec]
+env:
+  - {name: PGSSLMODE, value: require}
+  - {name: TMPDIR, value: /work}
+envFrom:
+  - secretRef: {name: db-restore}
+resources:
+  requests: {cpu: 100m, memory: 256Mi}
+  limits: {cpu: "1", memory: 512Mi}
+securityContext:
+  {{- include "api.securityContext" . | nindent 2 }}
+volumeMounts:
+  - {name: work, mountPath: /work}
+{{- end }}
