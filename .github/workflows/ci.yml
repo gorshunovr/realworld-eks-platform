@@ -1,159 +1,173 @@
 name: CI
 
+# The five jobs are required checks, so they always run and decide inside
+# whether there is anything to do. A skipped workflow would leave a PR waiting.
 on:
-  push:
-    branches: [ master, main ]
   pull_request:
-    branches: [ master, main ]
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+env:
+  BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
 
 jobs:
-  test:
-    name: Test
-    runs-on: ubuntu-latest
-    
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     permissions:
       contents: read
-      pull-requests: write
-    
-    strategy:
-      matrix:
-        go-version: ['1.21', '1.22', '1.23']
-    
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-    
-    - name: Set up Go
-      uses: actions/setup-go@v5
-      with:
-        go-version: ${{ matrix.go-version }}
-    
-    - name: Get dependencies
-      run: |
-        go get -v -t -d ./...
-        go mod download
-        go mod verify
-    
-    - name: Run gofmt check
-      run: bash ./scripts/gofmt.sh
-    
-    - name: Run tests with coverage
-      run: bash ./scripts/coverage.sh
-    
-    - name: Upload coverage to Coveralls
-      if: matrix.go-version == '1.23'
-      uses: coverallsapp/github-action@v2
-      with:
-        github-token: ${{ secrets.GITHUB_TOKEN }}
-        file: ./coverage.out
-        format: golang
-        flag-name: go-${{ matrix.go-version }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: changes
+        run: .github/scripts/changed.sh '^(articles|cache|common|users|scripts)/|^[^/]+\.go$|^go\.(mod|sum)$|^(Dockerfile|\.dockerignore|compose\.yaml|\.golangci\.yml)$'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.changes.outputs.run == 'true'
+        with:
+          go-version-file: go.mod
+      - name: gofmt and vet
+        if: steps.changes.outputs.run == 'true'
+        run: |
+          bash scripts/gofmt.sh
+          go mod verify
+          go vet ./...
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
+        if: steps.changes.outputs.run == 'true'
+        with:
+          version: v2.16.0
+      - name: Unit tests
+        if: steps.changes.outputs.run == 'true'
+        run: |
+          go test -race -coverprofile=coverage.out ./...
+          go tool cover -func=coverage.out | tail -1 >>"$GITHUB_STEP_SUMMARY"
+      - name: API spec against Postgres and Valkey
+        if: steps.changes.outputs.run == 'true'
+        run: |
+          .github/scripts/install-tools.sh hurl
+          export PATH="$HOME/.local/rwp-tools:$PATH"
+          docker compose up -d --build
+          bash scripts/run-spec-tests.sh hurl
+      - name: Compose logs
+        if: failure() && steps.changes.outputs.run == 'true'
+        run: docker compose logs --tail=200
 
-  lint:
-    name: Lint
-    runs-on: ubuntu-latest
-    
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: read
-    
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-    
-    - name: Set up Go
-      uses: actions/setup-go@v5
-      with:
-        go-version: '1.23'
-    
-    - name: Run golangci-lint
-      uses: golangci/golangci-lint-action@v4
-      with:
-        version: v1.61
-        args: --timeout=5m
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: changes
+        run: .github/scripts/changed.sh '^frontend/'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.changes.outputs.run == 'true'
+        with:
+          node-version: 24
+      - name: Install, lint, test, build
+        if: steps.changes.outputs.run == 'true'
+        working-directory: frontend
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run format:check
+          npx vitest run
+          npm run build
+
+  terraform:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: changes
+        run: .github/scripts/changed.sh '^infra/'
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        if: steps.changes.outputs.run == 'true' && hashFiles('infra/**/*.tf') != ''
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - name: fmt and validate
+        if: steps.changes.outputs.run == 'true' && hashFiles('infra/**/*.tf') != ''
+        run: |
+          terraform fmt -check -recursive infra
+          for dir in infra/bootstrap infra/live/*/*; do
+            echo "== $dir"
+            terraform -chdir="$dir" init -backend=false -input=false >/dev/null
+            terraform -chdir="$dir" validate -no-color
+          done
+      - name: tflint
+        if: steps.changes.outputs.run == 'true' && hashFiles('infra/**/*.tf') != ''
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # plugin download rate limit
+        run: |
+          .github/scripts/install-tools.sh tflint
+          export PATH="$HOME/.local/rwp-tools:$PATH"
+          config="$PWD/infra/.tflint.hcl"
+          tflint --config="$config" --init
+          tflint --config="$config" --chdir=infra --recursive
+      - name: checkov
+        if: steps.changes.outputs.run == 'true' && hashFiles('infra/**/*.tf') != ''
+        run: pipx run checkov==3.4.15 --directory infra --framework terraform --quiet --compact
+
+  gitops:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: changes
+        run: .github/scripts/changed.sh '^gitops/'
+      - name: Render and check
+        if: steps.changes.outputs.run == 'true'
+        run: |
+          .github/scripts/install-tools.sh helm yq kubeconform kyverno trivy
+          export PATH="$HOME/.local/rwp-tools:$PATH"
+          gitops/validate.sh
 
   security:
-    name: Security Scan
-    runs-on: ubuntu-latest
-    
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: read
-      security-events: write
-    
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-    
-    - name: Set up Go
-      uses: actions/setup-go@v5
-      with:
-        go-version: '1.23'
-    
-    - name: Run Gosec Security Scanner
-      uses: securego/gosec@v2.21.4
-      with:
-        args: '-no-fail -fmt sarif -out results.sarif ./...'
-    
-    - name: Upload SARIF file
-      if: always()
-      uses: github/codeql-action/upload-sarif@v3
-      with:
-        sarif_file: results.sarif
-
-  hurl-api-test:
-    name: API Spec Test (Hurl)
-    runs-on: ubuntu-24.04  # hurl 8.x tarball needs libxml2.so.2, absent from Ubuntu 26.04 (ubuntu-latest)
-
-    permissions:
-      contents: read
-
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-
-    - name: Set up Go
-      uses: actions/setup-go@v5
-      with:
-        go-version: '1.23'
-
-    - name: Install Hurl
-      run: |
-        curl -sSL -o hurl.tar.gz https://github.com/Orange-OpenSource/hurl/releases/download/8.0.1/hurl-8.0.1-x86_64-unknown-linux-gnu.tar.gz
-        echo "cac7c4670d69444db120edb21fe06c97ba8c80dcc52279957c8dd18f05fb0c06  hurl.tar.gz" | sha256sum -c -
-        tar xzf hurl.tar.gz
-        echo "$PWD/hurl-8.0.1-x86_64-unknown-linux-gnu/bin" >> "$GITHUB_PATH"
-
-    - name: Get dependencies
-      run: go mod download
-
-    - name: Run Hurl API spec tests
-      run: bash ./scripts/run-spec-tests.sh hurl
-
-  bruno-api-test:
-    name: API Spec Test (Bruno)
-    runs-on: ubuntu-latest
-
-    permissions:
-      contents: read
-
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-
-    - name: Set up Go
-      uses: actions/setup-go@v5
-      with:
-        go-version: '1.23'
-
-    - name: Set up Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: '20'
-
-    - name: Install Bruno CLI
-      run: npm install -g @usebruno/cli
-
-    - name: Get dependencies
-      run: go mod download
-
-    - name: Run Bruno API spec tests
-      run: bash ./scripts/run-spec-tests.sh bruno
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: .github/scripts/install-tools.sh trivy actionlint
+      - name: Secrets
+        run: trivy fs --scanners secret --secret-config .github/trivy-secret.yaml --exit-code 1 --no-progress .
+      - name: Vulnerable dependencies
+        run: trivy fs --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 --no-progress .
+      - name: Workflows
+        run: |
+          actionlint
+          pipx run zizmor==1.33.1 --offline .github/workflows
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - name: Compare script and shell scripts
+        run: |
+          node --test "tests/perf/*.test.js"
+          shellcheck .github/scripts/*.sh tests/perf/run.sh
