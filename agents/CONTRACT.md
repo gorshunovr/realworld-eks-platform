@@ -71,7 +71,7 @@ The `argocd` layer installs ArgoCD in namespace `argocd`, one root app that sync
 
 ## Delivery
 - The digest lives in `gitops/apps/<app>/envs/<env>.yaml` under `image.digest`. CI writes staging with a deploy key; prod changes only through a promotion pull request.
-- Repository variables: `AWS_REGION`, `ECR_REGISTRY`, `ROLE_PUSH`, `ROLE_PLAN`, `ROLE_APPLY`, `STAGING_UP`. GitHub environments: `infra-staging`, `infra-prod`, `release`, `agent`.
+- Repository variables: `AWS_REGION`, `ECR_REGISTRY`, `ROLE_PUSH`, `ROLE_PLAN`, `ROLE_APPLY`, `DOMAIN`, `STAGING_UP`, `PROD_UP`. Repository secret: `AWS_ACCOUNT_ID`, which only hides the account ID in logs. GitHub environments: `infra-staging`, `infra-prod`, `release`, `agent`.
 - Required checks: `app`, `frontend`, `terraform`, `gitops`, `security`.
 
 ## App guide

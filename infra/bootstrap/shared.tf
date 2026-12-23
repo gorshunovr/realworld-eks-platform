@@ -7,6 +7,7 @@ resource "aws_route53_zone" "main" {
 }
 
 resource "aws_ecr_repository" "app" {
+  #checkov:skip=CKV_AWS_136:encrypted with the AWS-managed key; a customer key adds cost and nothing we need
   for_each             = toset(["rwp/api", "rwp/frontend"])
   name                 = each.key
   image_tag_mutability = "IMMUTABLE"

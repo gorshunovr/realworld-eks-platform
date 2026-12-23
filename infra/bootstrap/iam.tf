@@ -10,6 +10,14 @@ locals {
 
 # ---------- Boundary: the most any role created by the deployer can ever do
 data "aws_iam_policy_document" "boundary" {
+  #checkov:skip=CKV_AWS_1:a boundary grants nothing; it is a ceiling that starts from everything and denies
+  #checkov:skip=CKV_AWS_49:a boundary grants nothing; it is a ceiling that starts from everything and denies
+  #checkov:skip=CKV_AWS_107:a boundary grants nothing; it is a ceiling that starts from everything and denies
+  #checkov:skip=CKV_AWS_108:a boundary grants nothing; it is a ceiling that starts from everything and denies
+  #checkov:skip=CKV_AWS_109:a boundary grants nothing; it is a ceiling that starts from everything and denies
+  #checkov:skip=CKV_AWS_110:a boundary grants nothing; it is a ceiling that starts from everything and denies
+  #checkov:skip=CKV_AWS_111:a boundary grants nothing; it is a ceiling that starts from everything and denies
+  #checkov:skip=CKV_AWS_356:a boundary grants nothing; it is a ceiling that starts from everything and denies
   statement {
     sid       = "Ceiling"
     actions   = ["*"]
@@ -46,6 +54,7 @@ resource "aws_iam_policy" "boundary" {
 
 # ---------- Deployer: PowerUser plus IAM limited to environment-named objects
 data "aws_iam_policy_document" "deployer_iam" {
+  #checkov:skip=CKV_AWS_356:only IAM Get and List use "*"; every write is limited to environment names
   statement {
     sid       = "ReadIam"
     actions   = ["iam:Get*", "iam:List*"]
@@ -109,6 +118,7 @@ resource "aws_iam_role" "deployer" {
 
 # ---------- Operator: a person who can do nothing except become the deployer
 resource "aws_iam_user" "operator" {
+  #checkov:skip=CKV_AWS_273:single sign-on belongs to the parent organization; this user has no access key
   name = "rwp-operator"
 }
 
@@ -141,6 +151,7 @@ resource "aws_iam_user_policy" "operator" {
 }
 
 resource "aws_iam_user_policy_attachment" "operator_cli_login" {
+  #checkov:skip=CKV_AWS_40:one operator; a group would add nothing
   user       = aws_iam_user.operator.name
   policy_arn = "arn:aws:iam::aws:policy/SignInLocalDevelopmentAccess"
 }

@@ -16,7 +16,7 @@ GitHub issues this repo's OIDC subject in its immutable form (`repo:owner@id/nam
 
 **First run on an empty account:** move `backend.tf` aside, run `terraform init` and `apply`, put it back, then run `terraform init -migrate-state`.
 
-## Checkov findings we accept
-- `CKV_AWS_1`, `49`, `107` to `111`, `356` on the boundary: a boundary grants nothing. It is a ceiling, so it starts from "everything" and denies.
-- `CKV_AWS_273` on the operator: single sign-on belongs to the parent organization, which we don't control. The user has no access key.
-- `CKV_AWS_136` on ECR: images are encrypted with the AWS-managed key. A customer key adds cost and nothing this project needs.
+## Signing in
+`aws login --profile rwp-operator` with MFA, then use the `rwp-tf` profile for Terraform. It runs `aws configure export-credentials --profile rwp`, because the Terraform provider can't chain from an `aws login` session by itself.
+
+Accepted Checkov findings are skipped inline, each with its reason.
