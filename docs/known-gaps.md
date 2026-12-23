@@ -8,7 +8,7 @@ What a real production service would need and this exercise leaves out on purpos
 - **GitHub's own schedules never ran in this repository**, probably because it is a fork. `timer.yml` stands in with an environment wait timer. If one of its runs fails or is cancelled, the chain stops until someone starts it again, and nothing reports that. The weekly API spec check still waits for GitHub's schedule, so for now it is started by hand.
 - **Past incidents are stored, not studied.** Records and traces go to the incidents bucket and nothing reads them: nothing searches for patterns, turns repeated incidents into a problem record, or gives earlier fixes to the agent.
 - **The corrected teardown script has not run from start to end.** Destroying staging needed two fixes on the way ([evidence](evidence/teardown-staging.md)).
-- **Staging takes about 75 minutes to start**, so a small fix needs about three hours to reach production. A job that is killed while it builds or removes staging can leave a Terraform lock that a person must release.
+- **Staging takes about 40 minutes to start**, so a small fix needs about three hours to reach production. A job that is killed while it builds or removes staging can leave a Terraform lock that a person must release.
 - **The staging role shares the account with production.** Production is denied to it by tag and by name. A production resource with neither would be within its reach; a second account would be the real separation.
 - **Incident records live in their environment's bucket.** Destroying staging deletes the staging ones.
 - **A rollback does not hold back the next build.** The bad change stays on `main`, so the next push of app code deploys it to staging again, until the coding agent's fix or a person removes it.

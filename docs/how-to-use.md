@@ -28,7 +28,7 @@ Nothing skips staging. Staging stops by itself when nothing needs it.
 | **Answer an agent** | Comment on its issue | It continues. No label is needed |
 | **Change something yourself** | Open a pull request and merge it | The same path as above |
 | **Update dependencies** | Nothing. To start one now, tick its box in the *Dependency Dashboard* issue | Renovate opens pull requests every Monday and merges those that pass |
-| **Use staging yourself** | **Actions → Staging → Run workflow → up** | About 75 minutes later it is up, and it stays until you choose **down** (about 30 minutes) |
+| **Use staging yourself** | **Actions → Staging → Run workflow → up** | About 40 minutes later it is up, and it stays until you choose **down** (about 30 minutes). **down** is refused while an agent, a build or a test runs |
 | **Back up or restore a database** | Issue with the environment's label: "Restore staging from the latest backup", then `agent:build` | See [the backup runbook](runbooks/backup.md). That environment must be up, and `RESTORE_ENVS` must name it |
 | **Promote now, without the hour** | **Actions → Promote to prod → Run workflow**, then merge its pull request | The staging tests must still have passed |
 | **Change AWS resources** | Pull request in `infra/`, then approve the run in **Actions → Infra** | Staging gets the change when it is next built |
@@ -96,7 +96,7 @@ The site has no default user: register one on its *Sign up* page.
 
 | Question | Place |
 |---|---|
-| Is staging up, and why? | The open issue *Staging session*. No open one: staging is down |
+| Is staging starting, up or stopping, and why can't it stop now? | The open issue *Staging session*. No open one: staging is down |
 | What broke? | Issues with the label `incident`, at most one per environment |
 | What waits for me? | Issues with `needs-human`; open pull requests; **Actions** runs that wait for approval |
 | What runs in production? | `gitops/apps/*/envs/prod.yaml`, or `/api/version` on the site |
