@@ -16,7 +16,7 @@ module "cluster" {
   operator_cidrs        = var.operator_cidrs
   domain                = var.domain
   host                  = var.domain
-  node_count            = 3
+  node_count            = 4
   force_destroy_buckets = false
   log_retention_days    = 30
   backup_retention_days = 35

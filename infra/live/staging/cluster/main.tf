@@ -16,7 +16,7 @@ module "cluster" {
   operator_cidrs        = var.operator_cidrs
   domain                = var.domain
   host                  = "staging.${var.domain}"
-  node_count            = 2
+  node_count            = 3
   force_destroy_buckets = true
   log_retention_days    = 7
   backup_retention_days = 7

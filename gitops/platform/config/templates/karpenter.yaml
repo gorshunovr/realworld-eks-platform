@@ -13,6 +13,8 @@ spec:
   securityGroupSelectorTerms:
     - tags:
         karpenter.sh/discovery: {{ .Values.cluster.name }}
+  kubelet:
+    maxPods: 40
   metadataOptions:
     httpTokens: required
     httpPutResponseHopLimit: 1
@@ -45,9 +47,9 @@ spec:
       expireAfter: 720h
       # With both capacity types allowed, Karpenter takes Spot first and falls back to on-demand.
       requirements:
-        - {key: kubernetes.io/arch, operator: In, values: [arm64]}
+        - {key: kubernetes.io/arch, operator: In, values: [amd64]}
         - {key: kubernetes.io/os, operator: In, values: [linux]}
         - {key: karpenter.sh/capacity-type, operator: In, values: [spot, on-demand]}
-        - {key: karpenter.k8s.aws/instance-category, operator: In, values: [c, m, r, t]}
-        - {key: karpenter.k8s.aws/instance-generation, operator: Gt, values: ["3"]}
+        # The organization policy refuses anything larger or of another family.
+        - {key: node.kubernetes.io/instance-type, operator: In, values: [t3a.medium, t3.medium]}
 {{- end }}

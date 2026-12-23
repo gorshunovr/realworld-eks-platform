@@ -100,8 +100,8 @@ module "eks" {
   eks_managed_node_groups = {
     default = {
       name           = "${local.name}-default"
-      ami_type       = "AL2023_ARM_64_STANDARD"
-      instance_types = ["t4g.large"]
+      ami_type       = "AL2023_x86_64_STANDARD"
+      instance_types = ["t3a.medium"] # the organization policy allows t2, t3 and t3a up to medium
       min_size       = var.node_count
       desired_size   = var.node_count
       max_size       = var.node_count + 1
@@ -138,7 +138,7 @@ module "eks" {
           spec:
             kubelet:
               config:
-                maxPods: 110
+                maxPods: 40
         EOT
       }]
     }

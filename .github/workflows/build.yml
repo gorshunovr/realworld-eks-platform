@@ -32,7 +32,7 @@ jobs:
   images:
     # No environment here: it would change the OIDC subject the push role trusts.
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
