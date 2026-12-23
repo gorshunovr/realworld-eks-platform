@@ -120,6 +120,7 @@ The full, deliberately blunt list is in [`docs/known-gaps.md`](docs/known-gaps.m
 
 - **Nobody is paged.** Alerts become GitHub issues.
 - **One AWS account and one region**, and staging and production share a DNS zone.
+- **Changes are not specified or reviewed before they merge.** Tests and path rules decide; there is no spec-driven process and no reviewing agent.
 - **No tracing and no web application firewall.**
 - **The Terraform apply role is broad.** Which changes need approval is decided by the workflow, not by AWS.
 - **Database migrations have no automatic way back**; the agent refuses to roll back across one.
