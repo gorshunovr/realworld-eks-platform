@@ -5,7 +5,7 @@ name: Uptime
 # turns them off after 60 days without repository activity.
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "7-59/15 * * * *"
     - cron: "17 9 * * 1"
   workflow_dispatch:
 
