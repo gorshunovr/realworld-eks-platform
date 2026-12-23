@@ -1,11 +1,17 @@
 # Every Application on a cluster. Lower waves must be healthy before higher ones are first applied.
-# For monitoring: add its components at wave 2, then set serviceMonitors to true.
 repoURL: https://github.com/gorshunovr/realworld-eks-platform.git
 revision: main
-serviceMonitors: false # their CRD arrives with Prometheus
+serviceMonitors: true # their CRD is installed first, at wave -2
 cluster: {} # set by bootstrap/appset.yaml
 
 components:
+  # ---- wave -2: the monitoring CRDs, so that every later chart can ship a ServiceMonitor
+  - name: prometheus-operator-crds
+    wave: -2
+    namespace: monitoring
+    chart: {repo: https://prometheus-community.github.io/helm-charts, name: prometheus-operator-crds, version: 34.0.0}
+    values: ""
+
   # ---- wave -1: issues the load balancer controller's webhook certificate
   - name: cert-manager
     wave: -1
@@ -14,6 +20,9 @@ components:
     values: |
       crds:
         enabled: true
+      prometheus:
+        servicemonitor:
+          enabled: {{ .Values.serviceMonitors }}
       resources:
         requests: {cpu: 10m, memory: 48Mi}
       webhook:
@@ -169,6 +178,215 @@ components:
     # the Rollouts controller owns the weights
     ignoreDifferences:
       - {group: networking.k8s.io, kind: Ingress, name: app, jsonPointers: [/metadata/annotations/alb.ingress.kubernetes.io~1actions.api]}
+
+  # ---- wave 2: monitoring. Memory requests are tight; the nodes have 4 GiB.
+  - name: kube-prometheus-stack
+    wave: 2
+    namespace: monitoring
+    chart: {repo: https://prometheus-community.github.io/helm-charts, name: kube-prometheus-stack, version: 96.9.1}
+    values: |
+      fullnameOverride: kps
+      crds: {enabled: false}            # installed at wave -2
+      defaultRules: {create: false}     # our rules are in platform/monitoring
+      grafana: {enabled: false}         # its own Application below
+      # EKS does not expose these. The API server is visible, but it is the largest
+      # set of series and nothing here uses it.
+      kubeApiServer: {enabled: false}
+      kubeControllerManager: {enabled: false}
+      kubeScheduler: {enabled: false}
+      kubeEtcd: {enabled: false}
+      kubeProxy: {enabled: false}
+      prometheusOperator:
+        admissionWebhooks: {enabled: false} # rules are checked by promtool in CI
+        tls: {enabled: false}
+        resources:
+          requests: {cpu: 20m, memory: 64Mi}
+          limits: {memory: 128Mi}
+        prometheusConfigReloader:
+          resources:
+            requests: {cpu: 5m, memory: 24Mi}
+            limits: {memory: 48Mi}
+      prometheus:
+        prometheusSpec:
+          replicas: 1
+          retention: 7d
+          retentionSize: 8GB
+          serviceMonitorSelectorNilUsesHelmValues: false
+          podMonitorSelectorNilUsesHelmValues: false
+          ruleSelectorNilUsesHelmValues: false
+          resources:
+            requests: {cpu: 150m, memory: 640Mi}
+            limits: {memory: 1Gi}
+          affinity: # prefer the fixed nodes: less moving around
+            nodeAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 50
+                  preference:
+                    matchExpressions: [{key: karpenter.sh/nodepool, operator: DoesNotExist}]
+          storageSpec:
+            volumeClaimTemplate:
+              spec:
+                storageClassName: gp3-snapshot # snapshotted daily, see platform/config
+                accessModes: [ReadWriteOnce]
+                resources: {requests: {storage: 10Gi}}
+      alertmanager:
+        alertmanagerSpec:
+          resources:
+            requests: {cpu: 10m, memory: 48Mi}
+            limits: {memory: 96Mi}
+        config:
+          route:
+            receiver: "null"
+            group_by: [alertname, namespace]
+            group_wait: 30s
+            group_interval: 5m
+            repeat_interval: 4h
+          receivers:
+            - name: "null"
+          inhibit_rules:
+            - source_matchers: [severity="critical"]
+              target_matchers: [severity="warning"]
+              equal: [alertname, namespace]
+      nodeExporter: {enabled: true}
+      prometheus-node-exporter:
+        resources:
+          requests: {cpu: 10m, memory: 24Mi}
+          limits: {memory: 64Mi}
+      kube-state-metrics:
+        resources:
+          requests: {cpu: 10m, memory: 64Mi}
+          limits: {memory: 160Mi}
+
+  - name: loki
+    wave: 2
+    namespace: monitoring
+    chart: {repo: https://grafana-community.github.io/helm-charts, name: loki, version: 22.6.0}
+    values: |
+      deploymentMode: Monolithic
+      loki:
+        auth_enabled: false
+        commonConfig: {replication_factor: 1}
+        # No keys: the SDK takes them from Pod Identity (service account loki).
+        storage:
+          type: s3
+          bucketNames:
+            chunks: {{ required "loki_bucket annotation on the cluster secret" .Values.cluster.lokiBucket }}
+            ruler: {{ .Values.cluster.lokiBucket }}
+            admin: {{ .Values.cluster.lokiBucket }}
+          s3: {region: {{ .Values.cluster.region }}}
+        schemaConfig:
+          configs:
+            - {from: "2024-04-01", store: tsdb, object_store: s3, schema: v13, index: {prefix: index_, period: 24h}}
+        limits_config:
+          retention_period: 168h
+          allow_structured_metadata: true
+        compactor:
+          retention_enabled: true
+          delete_request_store: s3
+      serviceAccount: {name: loki}
+      singleBinary:
+        replicas: 1
+        sidecar: false
+        # Chunks live in S3; the local disk holds the write-ahead log, flushed on shutdown.
+        persistence: {enabled: false}
+        affinity:
+          nodeAffinity:
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 50
+                preference:
+                  matchExpressions: [{key: karpenter.sh/nodepool, operator: DoesNotExist}]
+        resources:
+          requests: {cpu: 100m, memory: 320Mi}
+          limits: {memory: 768Mi}
+      # the chart's other deployment modes, off
+      write: {replicas: 0}
+      read: {replicas: 0}
+      backend: {replicas: 0}
+      gateway: {enabled: false}
+      chunksCache: {enabled: false}
+      resultsCache: {enabled: false}
+      lokiCanary: {enabled: false}
+      test: {enabled: false}
+      monitoring:
+        serviceMonitor:
+          enabled: {{ .Values.serviceMonitors }}
+
+  - name: alloy
+    wave: 2
+    namespace: monitoring
+    chart: {repo: https://grafana.github.io/helm-charts, name: alloy, version: 1.17.0}
+    values: |
+      alloy:
+        configMap: {create: false, name: alloy-config, key: config.alloy} # platform/monitoring
+        securityContext:
+          runAsUser: 0 # the log files on the node are root's
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL], add: [DAC_READ_SEARCH]}
+        storagePath: /tmp/alloy
+        mounts:
+          varlog: true
+          extra: [{name: tmp, mountPath: /tmp}]
+        resources:
+          requests: {cpu: 30m, memory: 96Mi}
+          limits: {memory: 256Mi}
+      controller:
+        type: daemonset
+        volumes:
+          extra: [{name: tmp, emptyDir: {sizeLimit: 128Mi}}]
+      configReloader:
+        resources:
+          requests: {cpu: 5m, memory: 16Mi}
+          limits: {memory: 48Mi}
+      serviceMonitor:
+        enabled: {{ .Values.serviceMonitors }}
+
+  - name: grafana
+    wave: 2
+    namespace: monitoring
+    chart: {repo: https://grafana-community.github.io/helm-charts, name: grafana, version: 15.5.0}
+    values: |
+      # Stateless: users, data sources and dashboards all come from git and Secrets Manager.
+      persistence: {enabled: false}
+      testFramework: {enabled: false}
+      rbac: {create: false}
+      serviceAccount: {name: grafana}
+      automountServiceAccountToken: false
+      admin: {existingSecret: grafana-admin, userKey: username, passwordKey: password}
+      annotations: {reloader.stakater.com/auto: "true"}
+      resources:
+        requests: {cpu: 50m, memory: 192Mi}
+        limits: {memory: 384Mi}
+      grafana.ini:
+        server: {domain: grafana.{{ .Values.cluster.host }}, root_url: "https://grafana.{{ .Values.cluster.host }}"}
+        security: {cookie_secure: true, disable_gravatar: true}
+        users: {allow_sign_up: false, allow_org_create: false}
+        auth.anonymous: {enabled: false}
+        snapshots: {external_enabled: false}
+        public_dashboards: {enabled: false}
+        analytics: {reporting_enabled: false, check_for_updates: false, check_for_plugin_updates: false}
+        plugins: {preinstall_disabled: true}
+      datasources:
+        datasources.yaml:
+          apiVersion: 1
+          datasources:
+            - {name: Prometheus, uid: prometheus, type: prometheus, url: "http://prometheus-operated.monitoring.svc:9090", isDefault: true}
+            - {name: Loki, uid: loki, type: loki, url: "http://loki.monitoring.svc:3100"}
+            - {name: CloudWatch, uid: cloudwatch, type: cloudwatch, jsonData: {authType: default, defaultRegion: {{ .Values.cluster.region }}}}
+            - {name: Alertmanager, uid: alertmanager, type: alertmanager, url: "http://alertmanager-operated.monitoring.svc:9093", jsonData: {implementation: prometheus}}
+      dashboardProviders:
+        dashboardproviders.yaml:
+          apiVersion: 1
+          providers:
+            - {name: default, type: file, disableDeletion: true, allowUiUpdates: false, options: {path: /var/lib/grafana/dashboards/default}}
+      dashboardsConfigMaps: {default: grafana-dashboards}
+
+  # dashboards, alert rules, log shipping config, the Grafana password, the alert bridge
+  - name: monitoring-config
+    wave: 2
+    namespace: monitoring
+    path: gitops/platform/monitoring
+    values: ""
 
   # ---- wave 3: the applications
   - name: api

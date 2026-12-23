@@ -1,0 +1,192 @@
+# Plain Prometheus rules: templates/rules.yaml wraps them, promtool tests them (tests/).
+# SLOs: availability 99.5 % (no 5xx), latency 95 % of requests under 300 ms. The histogram
+# has no 0.3 s bucket, so 0.25 s is used, which is slightly stricter.
+groups:
+  - name: slo-recording
+    rules:
+      - record: slo:api_errors:ratio_rate5m
+        expr: (sum(rate(http_requests_total{namespace="app",job="api",status=~"5.."}[5m])) or 0 * sum(rate(http_requests_total{namespace="app",job="api"}[5m]))) / sum(rate(http_requests_total{namespace="app",job="api"}[5m]))
+      - record: slo:api_slow:ratio_rate5m
+        expr: 1 - sum(rate(http_request_duration_seconds_bucket{namespace="app",job="api",le="0.25"}[5m])) / sum(rate(http_request_duration_seconds_count{namespace="app",job="api"}[5m]))
+      - record: slo:api_errors:ratio_rate30m
+        expr: (sum(rate(http_requests_total{namespace="app",job="api",status=~"5.."}[30m])) or 0 * sum(rate(http_requests_total{namespace="app",job="api"}[30m]))) / sum(rate(http_requests_total{namespace="app",job="api"}[30m]))
+      - record: slo:api_slow:ratio_rate30m
+        expr: 1 - sum(rate(http_request_duration_seconds_bucket{namespace="app",job="api",le="0.25"}[30m])) / sum(rate(http_request_duration_seconds_count{namespace="app",job="api"}[30m]))
+      - record: slo:api_errors:ratio_rate1h
+        expr: (sum(rate(http_requests_total{namespace="app",job="api",status=~"5.."}[1h])) or 0 * sum(rate(http_requests_total{namespace="app",job="api"}[1h]))) / sum(rate(http_requests_total{namespace="app",job="api"}[1h]))
+      - record: slo:api_slow:ratio_rate1h
+        expr: 1 - sum(rate(http_request_duration_seconds_bucket{namespace="app",job="api",le="0.25"}[1h])) / sum(rate(http_request_duration_seconds_count{namespace="app",job="api"}[1h]))
+      - record: slo:api_errors:ratio_rate2h
+        expr: (sum(rate(http_requests_total{namespace="app",job="api",status=~"5.."}[2h])) or 0 * sum(rate(http_requests_total{namespace="app",job="api"}[2h]))) / sum(rate(http_requests_total{namespace="app",job="api"}[2h]))
+      - record: slo:api_slow:ratio_rate2h
+        expr: 1 - sum(rate(http_request_duration_seconds_bucket{namespace="app",job="api",le="0.25"}[2h])) / sum(rate(http_request_duration_seconds_count{namespace="app",job="api"}[2h]))
+      - record: slo:api_errors:ratio_rate6h
+        expr: (sum(rate(http_requests_total{namespace="app",job="api",status=~"5.."}[6h])) or 0 * sum(rate(http_requests_total{namespace="app",job="api"}[6h]))) / sum(rate(http_requests_total{namespace="app",job="api"}[6h]))
+      - record: slo:api_slow:ratio_rate6h
+        expr: 1 - sum(rate(http_request_duration_seconds_bucket{namespace="app",job="api",le="0.25"}[6h])) / sum(rate(http_request_duration_seconds_count{namespace="app",job="api"}[6h]))
+      - record: slo:api_errors:ratio_rate1d
+        expr: (sum(rate(http_requests_total{namespace="app",job="api",status=~"5.."}[1d])) or 0 * sum(rate(http_requests_total{namespace="app",job="api"}[1d]))) / sum(rate(http_requests_total{namespace="app",job="api"}[1d]))
+      - record: slo:api_slow:ratio_rate1d
+        expr: 1 - sum(rate(http_request_duration_seconds_bucket{namespace="app",job="api",le="0.25"}[1d])) / sum(rate(http_request_duration_seconds_count{namespace="app",job="api"}[1d]))
+      - record: slo:api_errors:ratio_rate3d
+        expr: (sum(rate(http_requests_total{namespace="app",job="api",status=~"5.."}[3d])) or 0 * sum(rate(http_requests_total{namespace="app",job="api"}[3d]))) / sum(rate(http_requests_total{namespace="app",job="api"}[3d]))
+      - record: slo:api_slow:ratio_rate3d
+        expr: 1 - sum(rate(http_request_duration_seconds_bucket{namespace="app",job="api",le="0.25"}[3d])) / sum(rate(http_request_duration_seconds_count{namespace="app",job="api"}[3d]))
+      - record: slo:api_requests:rate1h
+        expr: sum(rate(http_requests_total{namespace="app",job="api"}[1h]))
+  - name: slo
+    rules:
+      - alert: APIAvailabilityBurnFast
+        expr: |
+          (
+            (slo:api_errors:ratio_rate1h > 0.072 and slo:api_errors:ratio_rate5m > 0.072)
+            or
+            (slo:api_errors:ratio_rate6h > 0.03 and slo:api_errors:ratio_rate30m > 0.03)
+          )
+          # a handful of requests is not a trend
+          and on() slo:api_requests:rate1h > 0.05
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: 'API 5xx responses are burning the error budget fast'
+          runbook_url: https://github.com/gorshunovr/realworld-eks-platform/blob/main/docs/runbooks/api-availability.md
+      - alert: APIAvailabilityBurnSlow
+        expr: |
+          (
+            (slo:api_errors:ratio_rate1d > 0.015 and slo:api_errors:ratio_rate2h > 0.015)
+            or
+            (slo:api_errors:ratio_rate3d > 0.005 and slo:api_errors:ratio_rate6h > 0.005)
+          )
+          # a handful of requests is not a trend
+          and on() slo:api_requests:rate1h > 0.05
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: 'API 5xx responses are burning the error budget slowly'
+          runbook_url: https://github.com/gorshunovr/realworld-eks-platform/blob/main/docs/runbooks/api-availability.md
+      - alert: APILatencyBurnFast
+        expr: |
+          (
+            (slo:api_slow:ratio_rate1h > 0.72 and slo:api_slow:ratio_rate5m > 0.72)
+            or
+            (slo:api_slow:ratio_rate6h > 0.3 and slo:api_slow:ratio_rate30m > 0.3)
+          )
+          # a handful of requests is not a trend
+          and on() slo:api_requests:rate1h > 0.05
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: 'API slow responses are burning the error budget fast'
+          runbook_url: https://github.com/gorshunovr/realworld-eks-platform/blob/main/docs/runbooks/api-latency.md
+      - alert: APILatencyBurnSlow
+        expr: |
+          (
+            (slo:api_slow:ratio_rate1d > 0.15 and slo:api_slow:ratio_rate2h > 0.15)
+            or
+            (slo:api_slow:ratio_rate3d > 0.05 and slo:api_slow:ratio_rate6h > 0.05)
+          )
+          # a handful of requests is not a trend
+          and on() slo:api_requests:rate1h > 0.05
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: 'API slow responses are burning the error budget slowly'
+          runbook_url: https://github.com/gorshunovr/realworld-eks-platform/blob/main/docs/runbooks/api-latency.md
+  - name: workloads
+    rules:
+      - alert: APIDown
+        expr: |
+          absent(up{namespace="app",job="api"} == 1)
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: 'No API pod is answering Prometheus'
+          runbook_url: https://github.com/gorshunovr/realworld-eks-platform/blob/main/docs/runbooks/api-down.md
+      - alert: PodCrashLooping
+        expr: |
+          max_over_time(kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff"}[5m]) >= 1
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: '{{ $labels.namespace }}/{{ $labels.pod }} is crash looping'
+          runbook_url: https://github.com/gorshunovr/realworld-eks-platform/blob/main/docs/runbooks/pod-crashlooping.md
+      - alert: NodeMemoryPressure
+        expr: |
+          kube_node_status_condition{condition="MemoryPressure",status="true"} == 1
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: 'Node {{ $labels.node }} reports memory pressure'
+          runbook_url: https://github.com/gorshunovr/realworld-eks-platform/blob/main/docs/runbooks/node-memory.md
+      - alert: NodeMemoryLow
+        expr: |
+          node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.08
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: 'Less than 8 % of memory is free on {{ $labels.instance }}'
+          runbook_url: https://github.com/gorshunovr/realworld-eks-platform/blob/main/docs/runbooks/node-memory.md
+      - alert: VolumeFilling
+        expr: |
+          kubelet_volume_stats_available_bytes / kubelet_volume_stats_capacity_bytes < 0.15
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: 'Volume {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} is over 85 % full'
+          runbook_url: https://github.com/gorshunovr/realworld-eks-platform/blob/main/docs/runbooks/volume-filling.md
+      - alert: VolumeAlmostFull
+        expr: |
+          kubelet_volume_stats_available_bytes / kubelet_volume_stats_capacity_bytes < 0.05
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: 'Volume {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} is over 95 % full'
+          runbook_url: https://github.com/gorshunovr/realworld-eks-platform/blob/main/docs/runbooks/volume-filling.md
+      - alert: ArgoCDAppDegraded
+        expr: |
+          argocd_app_info{health_status="Degraded"} == 1
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: 'ArgoCD application {{ $labels.name }} is degraded'
+          runbook_url: https://github.com/gorshunovr/realworld-eks-platform/blob/main/docs/runbooks/argocd-degraded.md
+      - alert: TargetDown
+        expr: |
+          up == 0
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: 'Prometheus cannot scrape {{ $labels.job }} in {{ $labels.namespace }}'
+          runbook_url: https://github.com/gorshunovr/realworld-eks-platform/blob/main/docs/runbooks/target-down.md
+      - alert: CertificateExpiring
+        expr: |
+          certmanager_certificate_expiration_timestamp_seconds - time() < 14 * 86400
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: 'Certificate {{ $labels.namespace }}/{{ $labels.name }} expires within 14 days'
+          runbook_url: https://github.com/gorshunovr/realworld-eks-platform/blob/main/docs/runbooks/certificate.md
+  - name: backup
+    rules:
+      - alert: BackupJobFailed
+        expr: |
+          # a failed Job newer than the last success
+          max by (namespace) (
+            kube_job_status_start_time{namespace="app",job_name=~"db-backup-.+"}
+            and on (namespace, job_name) kube_job_failed{namespace="app",condition="true"} == 1
+          )
+          > max by (namespace) (kube_cronjob_status_last_successful_time{namespace="app",cronjob="db-backup"} or kube_cronjob_created{namespace="app",cronjob="db-backup"})
+        labels: {severity: warning}
+        annotations:
+          summary: 'The database backup job failed'
+          runbook_url: https://github.com/gorshunovr/realworld-eks-platform/blob/main/docs/runbooks/backup.md
+      - alert: BackupMissing
+        expr: |
+          # 26 h since the last success, or since the CronJob appeared; or no CronJob at all
+          time() - max by (namespace) (kube_cronjob_status_last_successful_time{namespace="app",cronjob="db-backup"} or kube_cronjob_created{namespace="app",cronjob="db-backup"}) > 26 * 3600
+          or absent(kube_cronjob_created{namespace="app",cronjob="db-backup"})
+        for: 15m
+        labels: {severity: critical}
+        annotations:
+          summary: 'No successful database backup for 26 hours'
+          runbook_url: https://github.com/gorshunovr/realworld-eks-platform/blob/main/docs/runbooks/backup.md

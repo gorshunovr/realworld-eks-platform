@@ -1,0 +1,5 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata: {name: rwp}
+spec:
+{{ .Files.Get "files/rules.yaml" | indent 2 }}

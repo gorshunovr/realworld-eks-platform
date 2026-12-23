@@ -1,0 +1,19 @@
+# Terraform installs ArgoCD without a metrics Service; the controller listens on 8082 anyway.
+apiVersion: v1
+kind: Service
+metadata:
+  name: argocd-controller-metrics
+  namespace: argocd
+  labels: {app.kubernetes.io/name: argocd-controller-metrics}
+spec:
+  selector: {app.kubernetes.io/name: argocd-application-controller}
+  ports: [{name: metrics, port: 8082, targetPort: 8082}]
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata: {name: argocd-controller, namespace: argocd}
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/name: argocd-controller-metrics}
+  endpoints:
+    - {port: metrics}
