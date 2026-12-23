@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/gothinkster/golang-gin-realworld-example-app/common"
+	"github.com/gothinkster/golang-gin-realworld-example-app/common/testdb"
 	"github.com/stretchr/testify/assert"
 	"gorm.io/gorm"
 )
@@ -93,8 +94,8 @@ func TestUserModel(t *testing.T) {
 
 // Reset test DB and create new one with mock data
 func resetDBWithMock() {
-	common.TestDBFree(test_db)
-	test_db = common.TestDBInit()
+	testdb.Free(test_db)
+	test_db = testdb.Init()
 	AutoMigrate()
 	userModelMocker(3)
 }
@@ -390,8 +391,8 @@ var unauthRequestTests = []struct {
 	},
 	{
 		func(req *http.Request) {
-			common.TestDBFree(test_db)
-			test_db = common.TestDBInit()
+			testdb.Free(test_db)
+			test_db = testdb.Init()
 
 			test_db.AutoMigrate(&UserModel{})
 			userModelMocker(3)
@@ -574,10 +575,10 @@ func TestAuthMiddlewareNoToken(t *testing.T) {
 // This is a hack way to add test database for each case, as whole test will just share one database.
 // You can read TestWithoutAuth's comment to know how to not share database each case.
 func TestMain(m *testing.M) {
-	test_db = common.TestDBInit()
+	test_db = testdb.Init()
 	AutoMigrate()
 	exitVal := m.Run()
-	common.TestDBFree(test_db)
+	testdb.Free(test_db)
 	os.Exit(exitVal)
 }
 
