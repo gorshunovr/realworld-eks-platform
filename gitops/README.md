@@ -7,6 +7,7 @@
 
 | Wave | Applications |
 |---|---|
+| -1 | cert-manager |
 | 0 | load balancer controller, External Secrets, Kyverno, Argo Rollouts, Karpenter, ExternalDNS |
 | 1 | Reloader, StorageClass, NodePool, secret store, image policies |
 | 2 | namespace `app`, network policies, Ingress |

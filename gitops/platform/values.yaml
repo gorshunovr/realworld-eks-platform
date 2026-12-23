@@ -6,14 +6,31 @@ serviceMonitors: false # their CRD arrives with Prometheus
 cluster: {} # set by bootstrap/appset.yaml
 
 components:
+  # ---- wave -1: issues the load balancer controller's webhook certificate
+  - name: cert-manager
+    wave: -1
+    namespace: cert-manager
+    chart: {repo: https://charts.jetstack.io, name: cert-manager, version: v1.22.0}
+    values: |
+      crds:
+        enabled: true
+      resources:
+        requests: {cpu: 10m, memory: 48Mi}
+      webhook:
+        resources:
+          requests: {cpu: 10m, memory: 32Mi}
+      cainjector:
+        resources:
+          requests: {cpu: 10m, memory: 64Mi}
+
   # ---- wave 0: operators and their CRDs
   - name: aws-load-balancer-controller
     wave: 0
     namespace: kube-system
     chart: {repo: https://aws.github.io/eks-charts, name: aws-load-balancer-controller, version: 3.8.0}
-    # the chart makes a new webhook certificate on every render
+    # Left alone, the chart makes a new webhook certificate on every render and the
+    # halves can end up mismatched. cert-manager keeps one and fills in caBundle.
     ignoreDifferences:
-      - {kind: Secret, name: aws-load-balancer-tls, namespace: kube-system, jsonPointers: [/data]}
       - {group: admissionregistration.k8s.io, kind: MutatingWebhookConfiguration, jqPathExpressions: [".webhooks[]?.clientConfig.caBundle"]}
       - {group: admissionregistration.k8s.io, kind: ValidatingWebhookConfiguration, jqPathExpressions: [".webhooks[]?.clientConfig.caBundle"]}
     values: |
@@ -21,6 +38,7 @@ components:
       region: {{ .Values.cluster.region }}
       vpcId: {{ .Values.cluster.vpcId }}
       enableServiceMutatorWebhook: false
+      enableCertManager: true
       serviceAccount:
         name: aws-load-balancer-controller
       podDisruptionBudget:
