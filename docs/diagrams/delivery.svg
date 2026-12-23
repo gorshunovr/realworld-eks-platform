@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1720 660" role="img" aria-labelledby="t d" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title id="t">From commit to production</title>
+<desc id="d">A pull request passes five checks, is built, deployed to staging and tested. After an hour without an incident a promotion brings the same image to the production canary, which goes live or is withdrawn. The label promote:now skips the hour, never the tests.</desc>
+<rect x="0" y="0" width="1720" height="660" rx="20" fill="#FBFCFE"/>
+<rect x="25" y="25" width="1670" height="145" rx="16" fill="#E6F0FF"/>
+<text x="46" y="92" font-size="28" fill="#0057D1" text-anchor="start" font-weight="700">You, agent</text>
+<text x="46" y="124" font-size="28" fill="#0057D1" text-anchor="start" font-weight="700">or Renovate</text>
+<rect x="25" y="180" width="1670" height="145" rx="16" fill="#E6F0FF"/>
+<text x="46" y="262" font-size="28" fill="#0057D1" text-anchor="start" font-weight="700">GitHub</text>
+<rect x="25" y="335" width="1670" height="145" rx="16" fill="#E6F0FF"/>
+<text x="46" y="418" font-size="28" fill="#0057D1" text-anchor="start" font-weight="700">Staging</text>
+<rect x="25" y="490" width="1670" height="145" rx="16" fill="#E6F0FF"/>
+<text x="46" y="572" font-size="28" fill="#0057D1" text-anchor="start" font-weight="700">Production</text>
+<polyline points="325,148 325,190" fill="none" stroke="#006AFF" stroke-width="4"/><polygon points="316,187 325,202 334,187" fill="#006AFF"/>
+<polyline points="432,252 456,252" fill="none" stroke="#006AFF" stroke-width="4"/><polygon points="453,243 468,252 453,261" fill="#006AFF"/>
+<polyline points="575,302 575,346" fill="none" stroke="#006AFF" stroke-width="4"/><polygon points="566,343 575,358 584,343" fill="#006AFF"/>
+<polyline points="682,408 706,408" fill="none" stroke="#006AFF" stroke-width="4"/><polygon points="703,399 718,408 703,417" fill="#006AFF"/>
+<polyline points="932,408 1075,408 1075,314" fill="none" stroke="#006AFF" stroke-width="4"/><polygon points="1066,317 1075,302 1084,317" fill="#006AFF"/>
+<polyline points="1182,252 1206,252" fill="none" stroke="#006AFF" stroke-width="4"/><polygon points="1203,243 1218,252 1203,261" fill="#006AFF"/>
+<polyline points="1182,98 1325,98 1325,190" fill="none" stroke="#006AFF" stroke-width="4" stroke-dasharray="12 8"/><polygon points="1316,187 1325,202 1334,187" fill="#006AFF"/>
+<polyline points="1325,302 1325,500" fill="none" stroke="#006AFF" stroke-width="4"/><polygon points="1316,497 1325,512 1334,497" fill="#006AFF"/>
+<polyline points="1432,562 1456,562" fill="none" stroke="#006AFF" stroke-width="4"/><polygon points="1453,553 1468,562 1453,571" fill="#006AFF"/>
+<polyline points="1218,562 1194,562" fill="none" stroke="#006AFF" stroke-width="4"/><polygon points="1197,553 1182,562 1197,571" fill="#006AFF"/>
+<rect x="218" y="48" width="214" height="100" rx="14" fill="#FFFFFF" stroke="#9DBEF2" stroke-width="3"/>
+<text x="325.0" y="92" font-size="28" fill="#202B47" text-anchor="middle" font-weight="700">Pull request</text>
+<text x="325.0" y="124" font-size="24" fill="#3B4660" text-anchor="middle">any of the three</text>
+<rect x="968" y="48" width="214" height="100" rx="14" fill="#0057D1" stroke="#0057D1" stroke-width="3"/>
+<text x="1075.0" y="92" font-size="28" fill="#FFFFFF" text-anchor="middle" font-weight="700">promote:now</text>
+<text x="1075.0" y="124" font-size="24" fill="#DCE6FA" text-anchor="middle">the owner’s label</text>
+<rect x="218" y="202" width="214" height="100" rx="14" fill="#FFFFFF" stroke="#9DBEF2" stroke-width="3"/>
+<text x="325.0" y="246" font-size="28" fill="#202B47" text-anchor="middle" font-weight="700">Five checks</text>
+<text x="325.0" y="278" font-size="24" fill="#3B4660" text-anchor="middle">must all pass</text>
+<rect x="468" y="202" width="214" height="100" rx="14" fill="#FFFFFF" stroke="#9DBEF2" stroke-width="3"/>
+<text x="575.0" y="246" font-size="28" fill="#202B47" text-anchor="middle" font-weight="700">Build</text>
+<text x="575.0" y="278" font-size="24" fill="#3B4660" text-anchor="middle">scan and sign</text>
+<rect x="968" y="202" width="214" height="100" rx="14" fill="#FFFFFF" stroke="#9DBEF2" stroke-width="3"/>
+<text x="1075.0" y="246" font-size="28" fill="#202B47" text-anchor="middle" font-weight="700">One hour</text>
+<text x="1075.0" y="278" font-size="24" fill="#3B4660" text-anchor="middle">without an incident</text>
+<rect x="1218" y="202" width="214" height="100" rx="14" fill="#FFFFFF" stroke="#9DBEF2" stroke-width="3"/>
+<text x="1325.0" y="246" font-size="28" fill="#202B47" text-anchor="middle" font-weight="700">Promotion</text>
+<text x="1325.0" y="278" font-size="24" fill="#3B4660" text-anchor="middle">the same image</text>
+<rect x="468" y="358" width="214" height="100" rx="14" fill="#FFFFFF" stroke="#9DBEF2" stroke-width="3"/>
+<text x="575.0" y="402" font-size="28" fill="#202B47" text-anchor="middle" font-weight="700">Deploy</text>
+<text x="575.0" y="434" font-size="24" fill="#3B4660" text-anchor="middle">starts if it is down</text>
+<rect x="718" y="358" width="214" height="100" rx="14" fill="#FFFFFF" stroke="#9DBEF2" stroke-width="3"/>
+<text x="825.0" y="402" font-size="28" fill="#202B47" text-anchor="middle" font-weight="700">Tests</text>
+<text x="825.0" y="434" font-size="24" fill="#3B4660" text-anchor="middle">browser and load</text>
+<rect x="968" y="512" width="214" height="100" rx="14" fill="#202B47" stroke="#202B47" stroke-width="3"/>
+<text x="1075.0" y="556" font-size="28" fill="#FFFFFF" text-anchor="middle" font-weight="700">Withdrawn</text>
+<text x="1075.0" y="588" font-size="24" fill="#DCE6FA" text-anchor="middle">errors or too slow</text>
+<rect x="1218" y="512" width="214" height="100" rx="14" fill="#FFFFFF" stroke="#9DBEF2" stroke-width="3"/>
+<text x="1325.0" y="556" font-size="28" fill="#202B47" text-anchor="middle" font-weight="700">Canary</text>
+<text x="1325.0" y="588" font-size="24" fill="#3B4660" text-anchor="middle">10%, 50%, then all</text>
+<rect x="1468" y="512" width="214" height="100" rx="14" fill="#0057D1" stroke="#0057D1" stroke-width="3"/>
+<text x="1575.0" y="556" font-size="28" fill="#FFFFFF" text-anchor="middle" font-weight="700">Live</text>
+<text x="1575.0" y="588" font-size="24" fill="#DCE6FA" text-anchor="middle">the issue closes</text>
+<text x="1343" y="90" font-size="24" fill="#3B4660" text-anchor="start">skips the hour,</text>
+<text x="1343" y="119" font-size="24" fill="#3B4660" text-anchor="start">never the tests</text>
+<text x="1343" y="402" font-size="24" fill="#3B4660" text-anchor="start">ArgoCD pulls it</text>
+<text x="1343" y="431" font-size="24" fill="#3B4660" text-anchor="start">from Git</text>
+</svg>
