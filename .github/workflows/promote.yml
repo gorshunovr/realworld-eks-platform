@@ -5,6 +5,8 @@ name: Promote to prod
 #   by hand (Run workflow)  needs staging-verified; you merge the pull request
 #   automatic               (the schedule, or timer.yml) also a soak time, no incident, no rollback waiting, and only
 #                           dependency updates unless AUTO_PROMOTE is true; merges itself
+#   label promote:now       (only by the owner, on the issue of the change) automatic, without
+#                           the soak and in spite of an incident in prod; waits for the checks
 # A pull request opened with GITHUB_TOKEN starts no workflows, so after opening it we
 # push an empty commit with the deploy key: that runs the required checks.
 on:
@@ -16,21 +18,28 @@ on:
         default: false
   schedule:
     - cron: "23 * * * *"
+  issues:
+    types: [labeled]
 
 permissions: {}
 
 concurrency:
-  group: promote
+  # Other labels get a group of their own, so they never displace a waiting run.
+  group: promote${{ github.event_name == 'issues' && (github.event.label.name != 'promote:now' || github.event.sender.id != github.repository_owner_id) && github.run_id || '' }}
   cancel-in-progress: false
 
 jobs:
   promote:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' && (github.event_name != 'issues' ||
+      (github.event.label.name == 'promote:now' && github.event.sender.id == github.repository_owner_id))
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 25
     environment: release
     outputs:
       why: ${{ steps.gate.outputs.why }}
+      forced: ${{ steps.gate.outputs.forced }}
+      merged: ${{ steps.pull.outputs.merged }}
     permissions:
       checks: read
       contents: write # merge the promotion when its checks passed
@@ -40,7 +49,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
-      AUTOMATIC: ${{ github.event_name == 'schedule' || inputs.automatic }}
+      AUTOMATIC: ${{ github.event_name != 'workflow_dispatch' || inputs.automatic }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked]
         with:
@@ -52,14 +61,17 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           AUTO_PROMOTE: ${{ vars.AUTO_PROMOTE }}
           SOAK_MINUTES: ${{ vars.PROMOTE_SOAK_MINUTES }}
+          OWNER_ID: ${{ github.repository_owner_id }}
         run: python3 -I -B .github/scripts/promote_gate.py decide
       - name: Refuse
         if: steps.gate.outputs.decision == 'blocked'
         run: '[ "$AUTOMATIC" = true ] || exit 1'
       - name: Open the pull request
+        id: pull
         if: steps.gate.outputs.decision == 'go'
         env:
           COMMIT: ${{ steps.gate.outputs.commit }}
+          FORCED: ${{ steps.gate.outputs.forced }}
         run: |
           branch=promote/${COMMIT::12}
           mine() { # our open pull requests for promotions: number and branch
@@ -91,19 +103,25 @@ jobs:
             git push -q origin "$branch"
           fi
           # Only the automatic run merges by itself, only this pull request, only at the commit
-          # whose required checks passed. Checks still running: the next tick, 10 minutes later.
+          # whose required checks passed. Checks still running: the next tick, 10 minutes later;
+          # with promote:now it waits here instead.
           [ "$AUTOMATIC" = true ] || exit 0
           head=$(gh api "repos/$REPO/pulls/$number" --jq .head.sha)
-          gh api "repos/$REPO/commits/$head/check-runs?per_page=100" >"$RUNNER_TEMP/checks.json"
-          state=$(python3 -I -B .github/scripts/merge_gate.py checks "$RUNNER_TEMP/checks.json")
+          for try in $(seq 40); do
+            gh api "repos/$REPO/commits/$head/check-runs?per_page=100" >"$RUNNER_TEMP/checks.json"
+            state=$(python3 -I -B .github/scripts/merge_gate.py checks "$RUNNER_TEMP/checks.json")
+            if [ -z "$FORCED" ] || [ "$state" != pending ] || [ "$try" = 40 ]; then break; fi
+            sleep 20
+          done
           echo "::notice::promotion #$number: checks $state"
           [ "$state" = success ] || exit 0
           gh api -X PUT "repos/$REPO/pulls/$number/merge" -f sha="$head" -f merge_method=squash --jq .message
+          echo "merged=true" >>"$GITHUB_OUTPUT"
 
   # Tells the issues of merged changes where their change is.
   progress:
     needs: promote
-    if: always() && github.ref == 'refs/heads/main'
+    if: always() && github.ref == 'refs/heads/main' && needs.promote.result != 'skipped'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -115,6 +133,23 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Answer promote:now
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ASKED: ${{ github.event.issue.number }}
+          FORCED: ${{ needs.promote.outputs.forced }}
+          MERGED: ${{ needs.promote.outputs.merged }}
+          WHY: ${{ needs.promote.outputs.why }}
+        run: |
+          if [ "$MERGED" = true ]; then
+            for number in $FORCED; do # one label, one promotion
+              gh issue edit "$number" --repo "$REPO" --remove-label promote:now
+              gh issue comment "$number" --repo "$REPO" --body "On its way to production without the hour of waiting, with everything else that staging had verified. The canary still checks it."
+            done
+          elif [ -n "$ASKED" ]; then
+            gh issue comment "$ASKED" --repo "$REPO" --body "Noted: the change of this issue goes to production as soon as its tests on staging have passed, without the hour of waiting. Now: ${WHY:-unknown}."
+          fi
       - env:
           GITHUB_TOKEN: ${{ github.token }}
           HOST: ${{ vars.DOMAIN }}

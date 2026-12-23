@@ -19,6 +19,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import actions  # noqa: E402
 from gate_filter import BOT_ID  # noqa: E402
 
+NOW_LABEL = "promote:now"
+MERGED = re.compile(r"<!-- rwp-code:merged ([0-9a-f]{40}) -->")
 RENOVATE_ID = 29139614  # the numeric id of renovate[bot], the Renovate GitHub App
 ENV_FILES = tuple(actions.envs_file(app, "staging") for app in actions.APPS)
 VERSIONS = "gitops/platform/versions/{}.yaml"
@@ -77,7 +79,7 @@ def incident_block(issues, verified_at):
 def decide(facts, now):
     """("go"|"blocked"|"nothing", why). facts: verified ({state, login, at} or None), differs,
     manual, soak_minutes, issues, rollback (why it blocks, or None), auto_promote,
-    dependencies_only."""
+    dependencies_only, forced (the issues whose waiting change the owner labelled promote:now)."""
     if not facts["differs"]:
         return "nothing", "prod already has what staging has"
     verified = facts["verified"]
@@ -85,12 +87,37 @@ def decide(facts, now):
         return "blocked", "staging has no successful staging-verified status"
     if facts["manual"]:  # the owner's click: verification is still required
         return "go", "promoted by hand"
+    if facts["forced"]:
+        # Without the soak, and an open incident in prod doesn't stop its own fix. Trouble in
+        # staging still does: it puts the tests in doubt.
+        staging = [i for i in facts["issues"] if "env:staging" in [label["name"] for label in i["labels"]]]
+        reason = incident_block(staging, verified["at"]) or facts["rollback"]
+        asked = ", ".join(f"#{n}" for n in facts["forced"])
+        return ("blocked", reason) if reason else ("go", f"verified; the owner asked in {asked} not to wait")
     if not (facts["auto_promote"] or facts["dependencies_only"]):
         return "blocked", "not only dependency updates, and AUTO_PROMOTE is off"
     if now - parse_time(verified["at"]) < datetime.timedelta(minutes=facts["soak_minutes"]):
         return "blocked", f"soaking for {facts['soak_minutes']} minutes"
     reason = incident_block(facts["issues"], verified["at"]) or facts["rollback"]
     return ("blocked", reason) if reason else ("go", "verified, soaked, no incident")
+
+
+def asked_at(events, owner_id):
+    """When the owner put promote:now on an issue, or None if the newest one is somebody else's."""
+    labels = [e for e in events if e["event"] == "labeled" and e["label"]["name"] == NOW_LABEL]
+    last = max(labels, key=lambda e: e["created_at"], default=None)
+    return last["created_at"] if last and (last["actor"] or {}).get("id") == owner_id else None
+
+
+def merged_change(number, comments_of, tasks):
+    """The newest merged change of an issue: its own, or for an incident that of its coding task."""
+    comments = list(comments_of(number))
+    for task in tasks:
+        if re.search(rf"^incident: {number}\r?$", task["body"] or "", re.M):
+            comments += task["comments"]
+    found = [(c["created_at"], m[1]) for c in comments
+             if c["user"]["id"] == BOT_ID and (m := MERGED.match(c["body"]))]
+    return max(found)[1] if found else None
 
 
 def renovate_only(commits, pulls_of):
@@ -193,7 +220,7 @@ def fix_is_in(incident, tasks, source, contains):
         if not re.search(rf"^incident: {incident['number']}\r?$", task["body"] or "", re.M):
             continue
         for comment in task["comments"]:
-            merged = re.match(r"<!-- rwp-code:merged ([0-9a-f]{40}) -->", comment["body"])
+            merged = MERGED.match(comment["body"])
             if merged and comment["user"]["id"] == BOT_ID and contains(merged[1], source):
                 return True
     return False
@@ -229,7 +256,7 @@ def main_decide():
         "verified": latest and {"state": latest["state"], "login": latest["creator"]["login"],
                                 "at": latest["created_at"]},
         "soak_minutes": int(env("SOAK_MINUTES") or 60), "auto_promote": env("AUTO_PROMOTE") == "true",
-        "issues": [], "rollback": None, "dependencies_only": False,
+        "issues": [], "rollback": None, "dependencies_only": False, "forced": [],
     }
     if facts["differs"] and not manual:
         found = pages("/issues?state=all&labels=incident&creator=github-actions%5Bbot%5D")
@@ -248,9 +275,18 @@ def main_decide():
         commits = changes(repo)
         facts["dependencies_only"] = commits is not None and renovate_only(
             commits, lambda sha: repo_api("GET", f"/commits/{sha}/pulls"))
+        rolled_back = max((a["time"] for a in actions.history(repo) if a["action"] == "rollback"), default=0)
+        for issue in pages(f"/issues?state=all&labels={NOW_LABEL.replace(':', '%3A')}"):
+            number = issue["number"]
+            asked = asked_at(pages(f"/issues/{number}/events"), int(env("OWNER_ID")))
+            # Only while its change waits for prod, so an old label promotes nothing.
+            if asked and merged_change(number, lambda n: pages(f"/issues/{n}/comments"), tasks) in (commits or []):
+                facts["forced"].append(number)
+                if parse_time(asked).timestamp() > rolled_back:
+                    facts["rollback"] = None  # the person who may lift that block just did
     decision, why = decide(facts, datetime.datetime.now(datetime.timezone.utc))
     print(f"::notice::{decision}: {why}")
-    output(decision=decision, commit=commit, why=why)
+    output(decision=decision, commit=commit, why=why, forced=" ".join(map(str, facts["forced"])))
 
 
 if __name__ == "__main__":

@@ -30,18 +30,20 @@ Application images and chart versions never skip staging. Other changes in `gito
 | **Update dependencies** | Nothing. To start one now, tick its box in the *Dependency Dashboard* issue | Renovate opens pull requests every Monday. You merge them: automerge is off in `.github/renovate.json` |
 | **Use staging yourself** | **Actions → Staging → Run workflow → up** | About 40 minutes later it is up, and it stays until you choose **down** (about 30 minutes). **down** is refused while an agent, a build or a test runs |
 | **Back up or restore a database** | Issue with the environment's label: "Restore staging from the latest backup", then `agent:build` | See [the backup runbook](runbooks/backup.md). That environment must be up. For a restore, `RESTORE_ENVS` must also name it |
-| **Promote now, without the hour** | **Actions → Promote to prod → Run workflow**, then merge its pull request | The staging tests must still have passed |
+| **Promote now, without the hour** | Add `promote:now` to the issue of the change, or to the incident it fixes. At any time: also before the change is on staging | As soon as the staging tests have passed, the promotion merges after its own checks (about 5 minutes), also while production has an incident. The canary still applies. An incident on staging still stops it. Everything else staging has verified goes along |
+| **The same without an issue** | **Actions → Promote to prod → Run workflow**, then merge its pull request | The staging tests must still have passed |
 | **Change AWS resources** | Pull request in `infra/`, then approve the run in **Actions → Infra** | Applied to the environments that are up; staging that is down gets it when it is next built. The `argocd` layer is applied from a laptop |
 
 ## Labels
 
-A label is an order only when **the owner** adds it, on an issue **the owner** opened. Text by anyone else never reaches a model, and an agent label added by someone else is removed.
+A label is an order only when **the owner** adds it, on an issue **the owner** opened. Text by anyone else never reaches a model, and an agent label or `promote:now` added by someone else is removed.
 
 | Label | Who sets it | Meaning |
 |---|---|---|
 | `env:prod`, `env:staging` | you, before the agent label | The environment the issue is about. The agent's log is stored there, so it must be up. With staging down, use `env:prod` |
 | `agent:plan` | you | Read the issue and write a plan as a comment; change nothing |
 | `agent:build` | you, **last** | Write the change and open a pull request, or run the backup or restore you asked for |
+| `promote:now` | you | Don't wait the hour before production. Counts for one promotion, then it is removed |
 | `incident` | the workflow | Opened from an alert, closed when the alerts stop. A comment from you is enough to steer the on-call agent; `agent:build` is refused here |
 | `needs-human` | an agent or workflow | It stopped and waits for you. Your next comment on an incident removes it and starts the agent again |
 | `code-task` | the workflow | After a rollback: the task for the coding agent. Leave it alone |
