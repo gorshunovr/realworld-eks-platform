@@ -105,6 +105,11 @@ drain_cluster() {
       kubectl -n argocd delete applications.argoproj.io app-base --ignore-not-found --wait --timeout=10m
       wait_until "load balancers" load_balancers
       wait_until "DNS records" dns_records "$zone" "$host"
+      # Their operator must still run to release them, and the cascade removes
+      # it in the same step.
+      if kubectl get crd prometheuses.monitoring.coreos.com >/dev/null 2>&1; then
+        kubectl delete prometheuses.monitoring.coreos.com,alertmanagers.monitoring.coreos.com --all -A --wait --timeout=5m
+      fi
     fi
     kubectl -n argocd delete applications.argoproj.io "rwp-$env" --ignore-not-found --wait --timeout=20m
   fi
