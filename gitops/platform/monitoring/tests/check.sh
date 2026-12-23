@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 python3 -I tests/bridge_test.py
 # The agent's pipeline scripts, tested here so that the required check "gitops" runs them.
-python3 -I -B ../../../.github/scripts/tests/test_agent.py
+for t in ../../../.github/scripts/tests/test_*.py; do python3 -I -B "$t"; done
 image=docker.io/prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
 
 tmp=$(mktemp -d)

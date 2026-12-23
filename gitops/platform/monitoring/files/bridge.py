@@ -170,6 +170,35 @@ def put_object(key, document):
         pass
 
 
+# ---------- rollout state
+# GitHub cannot reach the cluster, so staging-verify reads this object instead: names,
+# sync and health states and revisions of the ArgoCD applications, nothing else.
+
+def rollout_state(applications, env, now):
+    return {"env": env, "time": f"{now:%Y-%m-%dT%H:%M:%SZ}", "apps": {
+        a["metadata"]["name"]: {
+            "sync": a.get("status", {}).get("sync", {}).get("status"),
+            "health": a.get("status", {}).get("health", {}).get("status"),
+            "revision": a.get("status", {}).get("sync", {}).get("revision"),
+            "phase": a.get("status", {}).get("operationState", {}).get("phase"),
+        } for a in applications}}
+
+
+def report_rollout():
+    env = os.environ["ENVIRONMENT"]
+    items = kube("/apis/argoproj.io/v1alpha1/namespaces/argocd/applications")["items"]
+    put_object(f"index/status/{env}.json", rollout_state(items, env, datetime.datetime.now(datetime.timezone.utc)))
+
+
+def report_forever():
+    while True:
+        try:
+            report_rollout()
+        except Exception as error:  # the next minute tries again
+            log("rollout report failed", "WARN", error=type(error).__name__)
+        time.sleep(60)
+
+
 # ---------- the webhook
 
 def app_of(labels):
@@ -261,4 +290,5 @@ if __name__ == "__main__":
         if not os.environ.get(required):
             sys.exit(f"{required} is not set")
     log("listening")
+    threading.Thread(target=report_forever, daemon=True).start()
     http.server.ThreadingHTTPServer(("", int(os.environ.get("PORT", "8080"))), Handler).serve_forever()

@@ -121,6 +121,14 @@ class BridgeTest(unittest.TestCase):
             "env": "staging", "alert": "APIDown", "startsAt": "2026-01-02T03:04Z", "bundle": f"bundles/{name}",
             "app": "", "severity": "critical", "runbook": bridge.RUNBOOKS + "api-down.md", "state": "firing"})
 
+    def test_rollout_state_holds_names_states_and_revisions_only(self):
+        bridge.report_rollout()
+        self.assertEqual(list(store), ["/index/status/staging.json"])
+        written = json.loads(store["/index/status/staging.json"])
+        self.assertEqual(written["apps"], {"api": {"sync": None, "health": "Degraded", "revision": None,
+                                                   "phase": None}})
+        self.assertNotIn("123456789012", store["/index/status/staging.json"])
+
     def test_which_app_an_alert_is_about(self):
         for labels, app in (({"namespace": "app", "pod": "api-6d5-x"}, "api"),
                             ({"namespace": "app", "pod": "frontend-6d5-x"}, "frontend"),

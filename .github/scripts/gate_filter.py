@@ -66,18 +66,34 @@ def owner_labels(issue, owner_id):
     return [label for label in AGENT_LABELS if label in issue["labels"] and is_owner(last.get(label), owner_id)]
 
 
+def code_task(issue):
+    """A task the pipeline made from a rollback (handoff.py)."""
+    return is_bot(issue["author"]) and "code-task" in issue["labels"]
+
+
+def reads_evidence(mode):
+    """Only runs that cannot write code see logs, bundles or on-call text. A "build" run
+    gets none of it, and runs where no AWS role can read it (agent.yml)."""
+    return mode in ("incident", "plan")
+
+
 def qualify(issue, owner_id, event, sender_id, cutoff, label=None):
     """(mode, why). mode is "incident", "plan", "build", "refused" (tell the sender) or None."""
     incident = incident_env(issue, owner_id, cutoff) is not None
     if event == "workflow_dispatch":
         if incident and issue["state"] == "OPEN":
             return "incident", ""
-        return None, "not an open incident issue opened by the bot"
+        if code_task(issue) and issue["state"] == "OPEN":
+            return "build", ""
+        return None, "not an open incident or coding task opened by the bot"
     if sender_id != owner_id:
         return None, "not the owner"
     if event == "issues":
         if label not in AGENT_LABELS:
             return None, "not an agent label"
+        if incident and label == "agent:build":
+            return "refused", ("an incident is for the on-call agent, which writes no code; "
+                               "for a code change open an issue of your own")
         if incident or (is_owner(issue["author"], owner_id) and trusted(issue, owner_id, cutoff)):
             return label.split(":")[1], ""
         return "refused", "only issues opened by the owner, or incidents, may be given to the agent"
@@ -85,10 +101,10 @@ def qualify(issue, owner_id, event, sender_id, cutoff, label=None):
         if issue["state"] != "OPEN":
             return None, "the issue is closed"
         labels = owner_labels(issue, owner_id)
-        if "agent:build" in labels and (incident or is_owner(issue["author"], owner_id)):
-            return "build", ""
         if incident:
             return "incident", ""
+        if "agent:build" in labels and is_owner(issue["author"], owner_id):
+            return "build", ""
         if labels and is_owner(issue["author"], owner_id) and trusted(issue, owner_id, cutoff):
             return "plan", ""
         return None, "not an issue the agent works on"

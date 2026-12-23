@@ -1,13 +1,21 @@
 name: Infra
 
-# Plan on pull requests, apply by hand. The repo is public, so logs get action
-# counts and redacted messages, never a full plan. The argocd layer is applied
-# from an operator's machine (the EKS API only accepts operator addresses), and
-# there is no destroy here.
+# Plan on pull requests. After a merge to main (or by hand): a SAFE plan applies itself,
+# anything else waits for the owner (.github/scripts/infra_classify.py, infra-apply.sh).
+# The repo is public, so logs get actions, types, addresses and redacted messages, never
+# a full plan, and a plan never leaves its job. The argocd layer is applied from an
+# operator's machine (the EKS API only accepts operator addresses); no destroy here.
+#   envs     which environments; refuses to run unless infra-approval has a reviewer
+#   auto     infra-<env>: plan, classify, apply what is SAFE, stop at the first that is not
+#   approve  infra-approval: the owner's click, after reading the lists in the summary
+#   apply    infra-<env>: plan again, show the same list, apply
 on:
   pull_request:
     branches: [main]
     paths: [infra/**]
+  push:
+    branches: [main]
+    paths: [infra/modules/**, infra/live/**]
   workflow_dispatch:
     inputs:
       env:
@@ -84,19 +92,65 @@ jobs:
           done
           exit $failed
 
-  apply:
-    if: github.event_name == 'workflow_dispatch' && inputs.action == 'apply' && github.ref == 'refs/heads/main'
+  envs:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read # read the protection rules of the environment infra-approval
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+      # GitHub creates a missing environment without any protection. Then the approval
+      # job would pass by itself, so nothing is applied unless the reviewer is there.
+      - name: The approval environment must have a reviewer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          rules=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$REPO/environments/infra-approval")
+          jq -e 'any(.protection_rules[]?; .type == "required_reviewers")' <<<"$rules" >/dev/null || {
+            echo "::error::create the environment infra-approval with a required reviewer (.github/SETUP.md)"
+            exit 1
+          }
+      # A push leaves environments that are down alone. By hand, the chosen one is taken.
+      - name: Which environments
+        id: list
+        env:
+          CHOSEN: ${{ inputs.env }}
+          STAGING_UP: ${{ vars.STAGING_UP }}
+          PROD_UP: ${{ vars.PROD_UP }}
+        run: |
+          list=()
+          if [ -n "$CHOSEN" ]; then
+            list=("$CHOSEN")
+          else
+            [ "$STAGING_UP" != true ] || list+=(staging)
+            [ "$PROD_UP" != true ] || list+=(prod)
+          fi
+          echo "list=$(jq -cn '$ARGS.positional' --args "${list[@]}")" >>"$GITHUB_OUTPUT"
+
+  auto:
+    needs: envs
+    if: needs.envs.outputs.list != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    environment: infra-${{ inputs.env }}
-    env:
-      ACCOUNT_MASK: ${{ secrets.AWS_ACCOUNT_ID }}
+    strategy:
+      fail-fast: false
+      matrix:
+        env: ${{ fromJSON(needs.envs.outputs.list) }}
+    environment: infra-${{ matrix.env }}
     permissions:
       contents: read
       id-token: write
     concurrency:
-      group: apply-${{ inputs.env }}
+      group: apply-${{ matrix.env }}
       cancel-in-progress: false
+    env:
+      ACCOUNT_MASK: ${{ secrets.AWS_ACCOUNT_ID }}
+    outputs:
+      hold_staging: ${{ steps.apply.outputs.hold_staging }}
+      hold_prod: ${{ steps.apply.outputs.hold_prod }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -111,20 +165,67 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
           role-duration-seconds: 5400
           mask-aws-account-id: true
-      - name: Apply network, cluster, data
+      - name: Plan and apply what is safe
+        id: apply
         env:
-          ENVIRONMENT: ${{ inputs.env }}
+          ENVIRONMENT: ${{ matrix.env }}
           TF_VAR_operator_cidrs: ${{ secrets.OPERATOR_CIDRS }}
+        run: bash .github/scripts/infra-apply.sh "$ENVIRONMENT" auto
+
+  approve:
+    needs: auto
+    if: needs.auto.outputs.hold_staging != '' || needs.auto.outputs.hold_prod != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: infra-approval # the owner's click; one for all environments listed above
+    permissions: {}
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+      - id: list
+        env:
+          STAGING: ${{ needs.auto.outputs.hold_staging }}
+          PROD: ${{ needs.auto.outputs.hold_prod }}
         run: |
-          set -o pipefail
-          : "${TF_VAR_operator_cidrs:?set the OPERATOR_CIDRS secret of this environment}"
-          for layer in network cluster data; do
-            dir=infra/live/$ENVIRONMENT/$layer
-            echo "== $layer"
-            terraform -chdir="$dir" init -input=false >/dev/null
-            # Progress and errors only: attribute values stay out of the log.
-            terraform -chdir="$dir" apply -input=false -no-color -auto-approve -lock-timeout=5m 2>&1 |
-              .github/scripts/redact.sh |
-              sed -nE '/^[^ ].*: (Creat|Modif|Destr|Still)|^(Apply complete|Plan:|No changes)|Error|^[│╷╵]/p'
-            echo "- $layer applied" >>"$GITHUB_STEP_SUMMARY"
-          done
+          list=()
+          [ -z "$STAGING" ] || list+=(staging)
+          [ -z "$PROD" ] || list+=(prod)
+          echo "list=$(jq -cn '$ARGS.positional' --args "${list[@]}")" >>"$GITHUB_OUTPUT"
+
+  apply:
+    needs: [auto, approve]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        env: ${{ fromJSON(needs.approve.outputs.list) }}
+    environment: infra-${{ matrix.env }}
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: apply-${{ matrix.env }}
+      cancel-in-progress: false
+    env:
+      ACCOUNT_MASK: ${{ secrets.AWS_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.ROLE_APPLY }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-duration-seconds: 5400
+          mask-aws-account-id: true
+      - name: Plan again and apply
+        env:
+          ENVIRONMENT: ${{ matrix.env }}
+          HOLD: ${{ needs.auto.outputs[format('hold_{0}', matrix.env)] }}
+          TF_VAR_operator_cidrs: ${{ secrets.OPERATOR_CIDRS }}
+        run: bash .github/scripts/infra-apply.sh "$ENVIRONMENT" approved

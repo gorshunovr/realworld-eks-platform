@@ -96,6 +96,37 @@ locals {
         },
       ]
     }
+    # Only the restore Job that the owner asked for uses this account.
+    db-restore = {
+      namespace       = "app"
+      service_account = "db-restore"
+      statements = [
+        {
+          sid       = "ListDumps"
+          actions   = ["s3:ListBucket"]
+          resources = [aws_s3_bucket.this["backup"].arn]
+          condition = null
+        },
+        {
+          sid     = "ReadDumps"
+          actions = ["s3:GetObject"]
+          resources = [
+            "${aws_s3_bucket.this["backup"].arn}/postgres/*",
+            "${aws_s3_bucket.this["backup"].arn}/pre-restore/*",
+          ]
+          condition = null
+        },
+        {
+          sid     = "WriteSafetyDumpAndReport"
+          actions = ["s3:PutObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"]
+          resources = [
+            "${aws_s3_bucket.this["backup"].arn}/pre-restore/*",
+            "${aws_s3_bucket.this["backup"].arn}/ops/*",
+          ]
+          condition = null
+        },
+      ]
+    }
     grafana = {
       namespace       = "monitoring"
       service_account = "grafana"

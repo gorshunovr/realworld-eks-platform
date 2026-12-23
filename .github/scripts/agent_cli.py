@@ -5,6 +5,8 @@
     agent_cli.py act        check the model's decision, commit it to main, report it
     agent_cli.py finish     hand over after a failed run; write the record on handover
     agent_cli.py incidents  route alerts to issues, resolve, start the agent
+    agent_cli.py op-start   check a backup or restore the model named, commit it
+    agent_cli.py op-finish  remove it again and report
 
 Run with `python3 -I -B` from the root of a checkout of main.
 """
@@ -24,7 +26,10 @@ sys.path[:0] = [str(ROOT / ".github/scripts"), str(ROOT / "gitops/platform/monit
 
 import actions  # noqa: E402
 import gate_filter  # noqa: E402
+import handoff  # noqa: E402
 import incidents  # noqa: E402
+import operations  # noqa: E402
+import promote_gate  # noqa: E402
 from redact import findings  # noqa: E402
 
 POLICY = json.loads((ROOT / ".github/scripts/agent-policy.json").read_text())
@@ -197,9 +202,19 @@ def gate():
     if not mode:
         return note(f"not started: {why}")
     environment = gate_filter.incident_env(issue, owner_id, cutoff) or ""
+    task = None
+    if gate_filter.code_task(issue):
+        # At most one run per task; its values are checked again, and only they are used.
+        if any(gate_filter.is_bot(c["author"]) and c["body"].startswith(handoff.STARTED) for c in issue["comments"]):
+            return note("this coding task already had its run")
+        try:
+            task = handoff.parse(issue["body"], ROOT)
+        except handoff.Refused as refused:
+            comment(number, f"<!-- rwp-agent:refused -->\nNot started: {refused}.")
+            return note(str(refused))
     if name == "workflow_dispatch":
         # The dispatch input picks the concurrency group, so it must be the issue's.
-        if inputs.get("environment") != environment:
+        if inputs.get("environment") != ("code" if task else environment):
             sys.exit("the environment input does not match the issue")
         if gate_filter.blocked(issue, owner_id):
             return note("handed over; waiting for the owner's comment")
@@ -210,20 +225,27 @@ def gate():
             return note(f"the last action in {environment} is still settling ({int(wait)} s)")
         if "needs-human" in issue["labels"]:
             unlabel(number, "needs-human")
-    text = gate_filter.model_text(issue, owner_id, cutoff)
-    mine = [f"- {a['action']} {a['target']} -> {a['value'][:19]} (commit {a['commit'][:12]})"
+    if task:  # nothing of the issue but its checked values
+        text = handoff.render(task, ROOT)
+        comment(number, f"{handoff.STARTED}\nThe coding agent is working on this, once.")
+    else:
+        text = gate_filter.model_text(issue, owner_id, cutoff)
+    mine =[f"- {a['action']} {a['target']} -> {a['value'][:19]} (commit {a['commit'][:12]})"
             for a in done if a["issue"] == number]
     if environment:
         text += "\nActions already taken in this incident:\n" + ("\n".join(mine) or "- none") + "\n"
     bundles = []
-    for item in [issue, *issue["comments"]]:
+    for item in [issue, *issue["comments"]] if gate_filter.reads_evidence(mode) else []:
         if gate_filter.is_bot(item["author"]) and gate_filter.trusted(item, owner_id, cutoff) and (
                 item is issue or item["body"].startswith(incidents.ALERT)):
             bundles += [k for k in gate_filter.bundle_keys(item["body"]) if k.split("/")[1] == environment]
     bundles = bundles[:1] + bundles[1:][-3:]
     trace_env = environment or ("prod" if env("PROD_UP") == "true" else "staging" if env("STAGING_UP") == "true" else "")
+    # May this run name a database operation? Checked again before anything happens.
+    ops = "true" if mode == "build" and not operations.forbidden(issue, owner_id, cutoff) else ""
     output(go="true", mode=mode, issue=number, env=environment, trace_env=trace_env,
-           bundles=" ".join(bundles), input=b64(text))
+           bundles=" ".join(bundles), input=b64(text), ops=ops, cutoff=cutoff,
+           good=task["good"] if task else "", bad=task["bad"] if task else "")
 
 
 # ---------- act
@@ -256,6 +278,8 @@ def act():
                                               actions.envs_file(decision["target"], environment)):
             return report(number, "No action: the deployment changed while the model was looking at it. "
                           "The next run looks again.", action="deferred")
+        if operations.running((ROOT / operations.path(environment)).read_text()):
+            return report(number, "No action: a database operation is running.", action="deferred")
         if actions.settling(actions.history(ROOT), environment, time.time(), POLICY["settle_minutes"]):
             return report(number, "No action: an earlier action is still settling.", action="deferred")
         try:
@@ -281,11 +305,102 @@ def act():
     report(number, text, action=decision["action"], target=decision["target"], commit=sha)
     if decision["action"] == "rollback" and environment == "prod":
         # promote.yml takes the newest staging-verified status: make it refuse the bad release.
-        verified = actions.git(ROOT, "log", "-1", "--format=%H", "--",
-                               *(actions.envs_file(a, "staging") for a in actions.APPS)).strip()
+        verified = actions.git(ROOT, "log", "-1", "--format=%H", "--", *promote_gate.STAGING_FILES).strip()
         repo_api("POST", f"/statuses/{verified}", {
             "state": "failure", "context": "staging-verified",
             "description": f"prod was rolled back by the agent, issue #{number}"})
+
+
+# ---------- database operations
+
+def op_comment(number, kind, text):
+    comment(number, f"{operations.MARKER}{kind} -->\n{text}")
+
+
+def commit_operation(environment, content, message, refuse_if_running):
+    """One commit on main that writes one operations file."""
+    target = ROOT / operations.path(environment)
+    for _ in range(5):
+        actions.git(ROOT, "fetch", "-q", "origin", "main")
+        actions.git(ROOT, "reset", "-q", "--hard", "origin/main")
+        if refuse_if_running and operations.running(target.read_text()):
+            raise operations.Refused(f"another database operation is running in {environment}")
+        if target.read_text() == content:
+            return
+        target.write_text(content)
+        actions.git(ROOT, "commit", "-q", "-m", message, "--", operations.path(environment))
+        try:
+            actions.git(ROOT, "push", "-q", "origin", "HEAD:main")
+            return
+        except Exception:  # somebody else pushed first; redo on the new main
+            time.sleep(5)
+    sys.exit("could not push the operations file")
+
+
+def op_start():
+    number, owner_id, moment = int(env("ISSUE")), int(env("OWNER_ID")), now()
+    if env("AGENT_ENABLED") != "true":
+        return note("AGENT_ENABLED is not 'true'")
+    issue = fetch_issue(number)
+    try:
+        decision = operations.parse(base64.b64decode(env("OPERATION")).decode(errors="replace"), moment)
+        up = [e for e, on in (("staging", env("STAGING_UP")), ("prod", env("PROD_UP"))) if on == "true"]
+        operations.check(decision, issue, owner_id, env("CUTOFF"), up, env("RESTORE_ENVS").split())
+        environment = decision["env"]
+        if decision["source"] == "point-in-time":
+            return op_comment(number, "handover", (
+                f"Point-in-time restore is not done automatically. To restore {environment} as of "
+                f"{decision['time']}, follow docs/runbooks/backup.md."))
+        ident, content = operations.render(decision, number, moment)
+        commit_operation(environment, content,
+                         f"agent({environment}): database {decision['operation']} (issue #{number})\n\n"
+                         f"Operation: {ident}", refuse_if_running=True)
+    except operations.Refused as refused:
+        return comment(number, f"<!-- rwp-agent:refused -->\nNo database operation: {refused}.")
+    op_comment(number, "started", f"Database **{decision['operation']}** of {environment} started "
+                                  f"(`{ident}`). A restore takes the API down while it runs.")
+    output(id=ident, env=environment, type=decision["operation"], decision=b64(json.dumps(decision)),
+           requested=int(moment.timestamp()))
+
+
+def ready(host):
+    """A request that reads the database answers again."""
+    for _ in range(60):
+        try:
+            with urllib.request.urlopen(f"https://{host}/api/tags", timeout=10) as response:
+                if response.status == 200:
+                    return True
+        except OSError:
+            pass
+        time.sleep(10)
+    return False
+
+
+def op_finish():
+    number, environment, ident = int(env("ISSUE")), env("ENVIRONMENT"), env("OPERATION_ID")
+    # First of all take the Job away again: the sync that removes it lets the application log in.
+    commit_operation(environment, operations.EMPTY,
+                     f"agent({environment}): end database operation (issue #{number})\n\nOperation: {ident}",
+                     refuse_if_running=False)
+    decision = json.loads(base64.b64decode(env("DECISION")))
+    up = ready(env("HOST"))
+    state = "The API reads the database again." if up else "**The API does not answer `/api/tags`.**"
+    failed = not env("REPORT")
+    if failed:
+        text = (f"The {decision['operation']} (`{ident}`) did not report success in time. A restore is one "
+                "transaction: the data is either the old one or the fully restored one. Safety dump "
+                f"`pre-restore/{ident}.dump` {'exists' if env('SAFETY') == 'true' else 'does not exist'}. "
+                "See the Job's log in Loki and check the row counts.")
+    else:
+        try:
+            text = operations.describe(
+                json.loads(base64.b64decode(env("REPORT"))), decision,
+                datetime.datetime.fromtimestamp(int(env("REQUESTED")), datetime.timezone.utc))
+        except (ValueError, operations.Refused) as error:
+            failed, text = True, f"The operation's report could not be read: {error}."
+    op_comment(number, "done", f"{text}\n\n{state}")
+    if failed or not up:
+        report(number, "The database operation needs a look.", handover=True, action="none")
 
 
 # ---------- records
@@ -381,11 +496,40 @@ def run_incidents():
             repo_api("POST", "/actions/workflows/agent.yml/dispatches",
                      {"ref": "main", "inputs": {"issue": str(issue["number"]), "environment": environment}})
             note(f"started the agent for issue #{issue['number']}")
+    if env("AGENT_ENABLED") == "true":
+        open_code_tasks(issues)
     output_records(records)
 
 
+def open_code_tasks(incident_issues):
+    """One coding task, and one run of it, for each incident with a rollback (handoff.py)."""
+    fresh = [a for a in actions.history(ROOT)
+             if a["action"] == "rollback" and time.time() - a["time"] < POLICY["window_hours"] * 3600]
+    if not fresh:
+        return
+    tasks = [i["body"] or "" for i in
+             pages("/issues?state=all&labels=code-task&creator=github-actions%5Bbot%5D")]
+    have = {number for body in tasks for number in re.findall(r"^incident: (\d+)\r?$", body, re.M)}
+    bodies = {i["number"]: i["body"] for i in incident_issues}
+    for rollback in fresh:
+        if str(rollback["issue"]) in have or rollback["issue"] not in bodies:
+            continue
+        try:
+            body = handoff.render(handoff.from_rollback(ROOT, rollback, bodies[rollback["issue"]]), ROOT)
+        except handoff.Refused as refused:
+            print(f"::warning::no coding task for incident #{rollback['issue']}: {refused}")
+            continue
+        created = repo_api("POST", "/issues", {
+            "title": f"Fix after rollback (incident #{rollback['issue']})", "body": body, "labels": ["code-task"]})
+        repo_api("POST", "/actions/workflows/agent.yml/dispatches",
+                 {"ref": "main", "inputs": {"issue": str(created["number"]), "environment": "code"}})
+        have.add(str(rollback["issue"]))
+        note(f"opened coding task #{created['number']}")
+
+
 if __name__ == "__main__":
-    commands = {"gate": gate, "act": act, "finish": finish, "incidents": run_incidents}
+    commands = {"gate": gate, "act": act, "finish": finish, "incidents": run_incidents,
+                "op-start": op_start, "op-finish": op_finish}
     if len(sys.argv) != 2 or sys.argv[1] not in commands:
         sys.exit(__doc__)
     commands[sys.argv[1]]()

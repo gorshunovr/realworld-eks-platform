@@ -6,18 +6,28 @@ What a real production service would need and this exercise leaves out on purpos
 - **Nobody is paged.** Alerts become GitHub issues. When the agent hands over it assigns and mentions the owner, and GitHub may email them. There is no on-call schedule, no escalation and no phone call. A real service would send critical alerts to a pager.
 - **GitHub starts scheduled jobs late at busy times.** The path from alert to issue, to the agent's first run, its later runs and the closing of an incident all depend on one that runs every 10 minutes. A direct, authenticated trigger from the cluster would be faster, but the cluster would then hold a GitHub credential.
 - **Past incidents are stored, not studied.** Records and traces go to the incidents bucket and nothing reads them: nothing searches for patterns, turns repeated incidents into a problem record, or gives earlier fixes to the agent.
-- **A rollback does not hold back the next build.** The bad change stays on `main`, so the next push of app code deploys it to staging again, until someone reverts it.
+- **A rollback does not hold back the next build.** The bad change stays on `main`, so the next push of app code deploys it to staging again, until the coding agent's fix or a person removes it.
+- **Code written by a model merges without review.** The checks are the only judge, and they may not cover the defect; the agent cannot run its new test before CI does. Nothing proves the test failed before the change.
+- **An attacker keeps one lever.** Causing a real or false alert can make the on-call agent roll back an earlier good release, which starts a coding run on real code, with none of the attacker's text. The run may change code that was fine; CI and staging must catch it.
+- **A failed check ends the coding run.** There is no second attempt.
 - **No tracing.** Metrics and logs only.
+- **Only image digests and chart versions are staged.** Templates, chart values, policies, the alert bridge and dashboards in `gitops/` are shared: a merge changes staging and prod at once.
+- **Staging proves little about some updates.** Automatic updates rest on CI and the staging tests. An update of a GitHub Action or a Terraform provider is not exercised by staging, yet runs in pipelines that hold cloud roles; the 3-day minimum age is the only extra guard. An incident that opens while a promotion's checks run does not stop that merge until the next hourly run.
+- **A promoted change is not verified in prod** beyond the canary analysis of the API.
 
 ## Resilience
 - One region and one AWS account. The organization's policy allows only `us-east-1`.
-- A restore is tested up to a working copy of the data. Pointing the app at the copy is a manual step.
+- A point-in-time restore is manual: a new instance, then point the app at it. The agent restores only from dumps, into the live database, with the API unavailable meanwhile. Alerts may fire during it. A deployment that syncs in the middle of a restore runs `api migrate`, which lets the app write again early.
+- The dumps the agent restores from are up to a day old unless someone asked for a backup first.
 - AWS Backup is blocked by the organization, so RDS backups, S3 dumps and scheduled disk snapshots replace it. There is no copy in another account.
 
 ## Security
 - The EKS API endpoint is public but open only to listed addresses. A private endpoint would need a VPN.
 - No web application firewall and no DNSSEC.
 - Staging and production share one DNS zone, so the DNS controller of one could change records of the other.
+
+- **The apply role is one role.** Automatic and approved applies use the same powerful role, and the approval is enforced by the workflow, not by AWS (`.github/SETUP.md`). Terraform providers and modules run with that role while planning.
+- **The list of safe changes is short.** Most real changes still wait for approval. A change is judged by type and a few fields, not by what it does to the running service.
 
 ## Application (inherited)
 - User names have no unique index in the database.
