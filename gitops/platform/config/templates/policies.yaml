@@ -30,6 +30,14 @@ spec:
         && object.spec.?initContainers.orValue([]).all(c, c.image.contains("@sha256:"))
         && object.spec.?ephemeralContainers.orValue([]).all(c, c.image.contains("@sha256:"))
       message: Images in namespace app must be referenced by digest.
+    # Ours are checked for a signature below; the backup jobs use these two public images.
+    - expression: >-
+        (object.spec.containers + object.spec.?initContainers.orValue([])).all(c,
+        c.image.startsWith("{{ $ecr }}/rwp/")
+        || c.image.startsWith("docker.io/library/postgres:")
+        || c.image.startsWith("docker.io/amazon/aws-cli:"))
+        && object.spec.?ephemeralContainers.orValue([]).all(c, c.image.startsWith("{{ $ecr }}/rwp/"))
+      message: Images in namespace app must come from this project's registry.
 ---
 apiVersion: policies.kyverno.io/v1
 kind: ImageValidatingPolicy

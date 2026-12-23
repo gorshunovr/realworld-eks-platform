@@ -157,14 +157,17 @@ class MergeGateTest(unittest.TestCase):
                      "frontend/package-lock.json", "frontend/Dockerfile", "frontend/angular.json", "migrate.go",
                      "users/models.go", "common/nullable.go", "scripts/gofmt.sh", "tests/perf/run.sh",
                      "docs/runbooks/api-down.md", "docs/templates/incident-record.md", "frontend/src/../angular.json",
-                     ".golangci.yml", "Makefile"):
+                     ".golangci.yml", "Makefile", "common/test_helpers.go", "common/testdb/testdb.go",
+                     "frontend/src/test-setup.ts"):
             for status in "AMD":
                 self.assertIsNotNone(self.why((status, path)), path)
         for change in (("M", "articles/unit_test.go"), ("D", "articles/unit_test.go"),
                        ("D", "frontend/src/app/x.spec.ts"), ("M", "120000", "hello.go"),
                        ("A", "160000", "articles/sub.go"), ("T", "100644", "hello.go")):
             self.assertIsNotNone(self.why(change), change)
-        self.assertIsNotNone(self.why(("A", "articles/z_test.go"), added="func TestMain(m *testing.M) {}"))
+        for text in ("func TestMain(m *testing.M) {}", "func init() { os.Exit(0) }", "func TestX(t *testing.T) { syscall.Exit(0) }",
+                     "//go:linkname x os.runtime", 'import . "os"', 'import (\n\t. "os"\n)'):
+            self.assertIsNotNone(self.why(("A", "articles/z_test.go"), added=text), text)
         self.assertIsNotNone(self.why(("A", "articles/c.go"), added='import "C"'))
         self.assertIsNotNone(self.why())
         self.assertIsNotNone(self.why(*[("M", f"articles/f{n}.go") for n in range(21)]))

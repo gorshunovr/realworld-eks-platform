@@ -17,22 +17,26 @@ STRICT = [
     ("github token", r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})"),
     ("api key", r"\bsk-[A-Za-z0-9_-]{16,}"),
     ("password hash", r"SCRAM-SHA-256\$[^\s\"']+"),
-    ("email", r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"),
+    ("url password", r"(?<=://)[^\s:/@\"']*:[^\s/\"']+@"),
+    ("email", r"[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"),
     ("arn", r"arn:aws[a-z-]*:[a-z0-9-]*:[a-z0-9-]*:\d{12}:[^\s\"']*"),
     ("account id", r"(?<![\w.])(?!000000000000)\d{12}(?![\w.])"),
     ("aws host", r"\b[A-Za-z0-9._-]+\.(?:amazonaws\.com|compute\.internal|ec2\.internal)\b"),
     ("node name", r"\bip-\d{1,3}-\d{1,3}-\d{1,3}-\d{1,3}\b"),
 ]
-# Looser patterns, for logs only: in source code they would match ordinary lines.
+# Looser patterns, for logs and prose: in source code they would match ordinary lines.
 LOOSE = [
-    r"(?i)\b(bearer|token|basic)(\s+)[A-Za-z0-9._~+/=-]{12,}",
-    r"(?i)(password|passwd|secret|token|api[_-]?key|authorization|cookie)([\"']?\s*[:=]\s*[\"']?)[^\s\"',;&}]{3,}",
+    r"(?i)\b(bearer|token|basic)(\s+)([A-Za-z0-9._~+/=-]{12,})",
+    r"(?i)(password|passwd|secret|token|api[_-]?key|secret[_-]?access[_-]?key|authorization|cookie)"
+    r"((?:\\*[\"'])?\s*[:=]\s*(?:\\*[\"'])?)((?:\\[^\s\"']|[^\s\"',;&}\\]){3,})",
+    r"(?i)\b(password|passwd|secret)(\s+\\*[\"'])([^\"'\\]{3,})",
 ]
+PLACEHOLDER = re.compile(r"[<$*({]")  # <redacted>, ${NAME}, ***
 IPV4 = re.compile(r"(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])")
 IPV6 = re.compile(r"(?<![\w:])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?![\w:])")
 # Addresses that already appear in this repository and identify nobody.
 PUBLIC_IPS = ("0.0.0.0", "127.0.0.1", "169.254.170.23", "10.10.0.0", "10.20.0.0")
-EXAMPLE_MAIL = re.compile(r"@(?:example\.(?:com|org|test)|users\.noreply\.github\.com)$|^git@github\.com$")
+EXAMPLE_MAIL = re.compile(r"(?:@|%40)(?:example\.(?:com|org|test)|users\.noreply\.github\.com)$|^git@github\.com$")
 
 
 def _is_ipv6(text):
@@ -51,9 +55,13 @@ def redact(text):
     return IPV6.sub(lambda m: "<ip>" if _is_ipv6(m[0]) else m[0], text)
 
 
-def findings(text):
-    """Names of the kinds of sensitive data in text; never the values."""
+def findings(text, loose=False):
+    """Names of the kinds of sensitive data in text; never the values. loose: text that is
+    not source code."""
     found = set()
+    for pattern in LOOSE if loose else ():
+        if any(not PLACEHOLDER.match(m[3]) for m in re.finditer(pattern, text)):
+            found.add("credential")
     for name, pattern in STRICT:
         for match in re.finditer(pattern, text):
             if not (name == "email" and EXAMPLE_MAIL.search(match[0])):
@@ -69,7 +77,7 @@ if __name__ == "__main__":
     data = sys.stdin.read()
     if sys.argv[2] == "diff":
         data = "\n".join(line[1:] for line in data.splitlines() if line.startswith("+") and not line.startswith("+++ "))
-    kinds = findings(data)
+    kinds = findings(data, loose=sys.argv[2] == "plan")
     if kinds:
         print(", ".join(kinds))
         sys.exit(1)

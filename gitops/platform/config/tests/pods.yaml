@@ -3,20 +3,27 @@ kind: Pod
 metadata: {name: by-digest, namespace: app}
 spec:
   containers:
-    - {name: c, image: "example.test/x@sha256:0000000000000000000000000000000000000000000000000000000000000000"}
+    - {name: c, image: "docker.io/library/postgres:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"}
 ---
 apiVersion: v1
 kind: Pod
 metadata: {name: by-tag, namespace: app}
 spec:
   containers:
-    - {name: c, image: "example.test/x:latest"}
+    - {name: c, image: "docker.io/library/postgres:latest"}
 ---
 apiVersion: v1
 kind: Pod
 metadata: {name: init-by-tag, namespace: app}
 spec:
   initContainers:
-    - {name: i, image: "example.test/x:latest"}
+    - {name: i, image: "docker.io/library/postgres:latest"}
+  containers:
+    - {name: c, image: "docker.io/library/postgres:17@sha256:0000000000000000000000000000000000000000000000000000000000000000"}
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: other-registry, namespace: app}
+spec:
   containers:
     - {name: c, image: "example.test/x@sha256:0000000000000000000000000000000000000000000000000000000000000000"}

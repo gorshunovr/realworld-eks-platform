@@ -75,7 +75,7 @@ def loki(namespace, start, end):
         "start": int(start * 1e9), "end": int(end * 1e9),
     })
     streams = get_json(f"{os.environ['LOKI_URL']}/loki/api/v1/query_range?{params}")["data"]["result"]
-    lines = [(v[0], s["stream"].get("app", ""), v[1][:1000]) for s in streams for v in s["values"]]
+    lines = [(v[0], s["stream"].get("app", ""), redact(v[1])[:1000]) for s in streams for v in s["values"]]
     return [{"ns": ts, "app": app, "line": line} for ts, app, line in sorted(lines)[-200:]]
 
 
@@ -91,7 +91,7 @@ def events():
     items = [{
         "namespace": e["metadata"].get("namespace"), "kind": e["involvedObject"].get("kind"),
         "name": e["involvedObject"].get("name"), "type": e.get("type"), "reason": e.get("reason"),
-        "message": e.get("message", "")[:500], "count": e.get("count"),
+        "message": redact(e.get("message", ""))[:500], "count": e.get("count"),
         "last": e.get("lastTimestamp") or e.get("eventTime") or "",
     } for e in kube("/api/v1/events?limit=500")["items"]]
     return sorted(items, key=lambda e: (e["type"] == "Warning", e["last"]))[-100:]

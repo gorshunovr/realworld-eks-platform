@@ -25,7 +25,7 @@ What a real production service would need and this exercise leaves out on purpos
 - The EKS API endpoint is public but open only to listed addresses. A private endpoint would need a VPN.
 - No web application firewall and no DNSSEC.
 - Staging and production share one DNS zone, so the DNS controller of one could change records of the other.
-
+- **The planning role can read more than it needs.** It has AWS's read-only policy, minus the contents of our buckets, but it can still read CloudWatch logs. A malicious Terraform provider in a dependency pull request would run with it before anyone merges.
 - **The apply role is one role.** Automatic and approved applies use the same powerful role, and the approval is enforced by the workflow, not by AWS (`.github/SETUP.md`). Terraform providers and modules run with that role while planning.
 - **The list of safe changes is short.** Most real changes still wait for approval. A change is judged by type and a few fields, not by what it does to the running service.
 

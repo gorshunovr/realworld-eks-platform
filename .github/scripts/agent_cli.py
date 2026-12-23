@@ -263,7 +263,7 @@ def act():
     except actions.Refused as refused:
         return report(number, f"No action: {refused}.", handover=True, action="none")
     reason = decision["reason"][:600]
-    found = findings(reason)
+    found = findings(reason, loose=True)
     if found:
         reason = f"(withheld: it looks like it contains {', '.join(found)})"
     why = f"Why (model text, written from untrusted evidence):\n\n{fence(reason)}"
