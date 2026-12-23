@@ -54,7 +54,7 @@ spec:
           env:
             - {name: PORT, value: "8080"}
             - {name: METRICS_PORT, value: "9090"}
-            - {name: DB_SSLMODE, value: require}
+            - {name: DB_SSLMODE, value: verify-full}
             - {name: VALKEY_TLS, value: "true"}
             {{- include "api.secretEnv" (list "db-app" (dict "DB_HOST" "host" "DB_PORT" "port" "DB_NAME" "dbname" "DB_USER" "username" "DB_PASSWORD" "password")) | nindent 12 }}
             {{- include "api.secretEnv" (list "valkey" (dict "VALKEY_ADDR" "addr" "VALKEY_PASSWORD" "password")) | nindent 12 }}

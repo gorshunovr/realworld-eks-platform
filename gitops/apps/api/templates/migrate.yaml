@@ -23,7 +23,7 @@ spec:
           envFrom:
             - secretRef: {name: db-migrate}
           env:
-            - {name: DB_SSLMODE, value: require}
+            - {name: DB_SSLMODE, value: verify-full}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           securityContext:
