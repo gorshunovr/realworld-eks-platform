@@ -94,7 +94,7 @@ class BridgeTest(unittest.TestCase):
         cls.url = serve(bridge.Handler) + "/alerts"
 
     def setUp(self):
-        for thing in (store, requests, fail, bridge.seen, bridge.written):
+        for thing in (store, requests, fail, bridge.seen, bridge.closed, bridge.written):
             thing.clear()
 
     def post(self, payload):
@@ -119,15 +119,42 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(parsed["argocd"][0]["health"], "Degraded")
         self.assertEqual(json.loads(store[f"/index/{name}"]), {
             "env": "staging", "alert": "APIDown", "startsAt": "2026-01-02T03:04Z", "bundle": f"bundles/{name}",
-            "severity": "critical", "runbook": bridge.RUNBOOKS + "api-down.md"})
+            "severity": "critical", "runbook": bridge.RUNBOOKS + "api-down.md", "state": "firing"})
 
-    def test_duplicates_resolved_and_malformed_are_ignored(self):
+    def test_duplicates_and_malformed_are_ignored(self):
         self.post(webhook())
         store.clear()
-        for payload in (webhook(), webhook(fingerprint="feedfacefeedface", status="resolved"),
-                        webhook(fingerprint="../../x"), webhook(fingerprint="feedfacefeedface", alertname="a/b")):
+        for payload in (webhook(), webhook(fingerprint="../../x"),
+                        webhook(fingerprint="feedfacefeedface", alertname="a/b")):
             self.assertEqual(self.post(payload), 200)
         self.assertEqual(store, {})
+
+    def test_resolved_rewrites_only_the_index_once(self):
+        self.post(webhook())
+        store.clear()
+        requests.clear()
+        done = webhook(status="resolved")
+        done["alerts"][0]["endsAt"] = "2026-01-02T03:20:00Z"
+        self.assertEqual(self.post(done), 200)
+        name = "staging/APIDown-0123456789abcdef-20260102T0304.json"
+        self.assertEqual(list(store), [f"/index/{name}"])
+        index = json.loads(store[f"/index/{name}"])
+        self.assertEqual((index["state"], index["endsAt"]), ("resolved", "2026-01-02T03:20Z"))
+        self.assertFalse(any(r.startswith("/loki/") for r in requests))  # no evidence collected
+        store.clear()
+        self.assertEqual(self.post(done), 200)
+        self.assertEqual(store, {})
+
+    def test_resolving_a_written_alert_is_not_rate_limited(self):
+        for number in range(bridge.MAX_PER_HOUR):
+            self.post(webhook(fingerprint=f"{number:016x}"))
+        store.clear()
+        for fingerprint, expected in ((f"{0:016x}", 1), ("feedfacefeedface", 0)):
+            done = webhook(fingerprint=fingerprint, status="resolved")
+            done["alerts"][0]["endsAt"] = "2026-01-02T03:20:00Z"
+            self.post(done)
+            self.assertEqual(len(store), expected)
+            store.clear()
 
     def test_rate_limit(self):
         for number in range(bridge.MAX_PER_HOUR + 3):

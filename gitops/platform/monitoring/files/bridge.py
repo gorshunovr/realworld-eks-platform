@@ -6,7 +6,7 @@ credentials and can only write to its bucket. Standard library only, so it runs
 on a pinned public Python image with no build.
 
   bundles/<env>/<alert>-<fingerprint>-<start>.json   the evidence
-  index/<env>/<same name>.json                       names only; incidents.yml reads these
+  index/<env>/<same name>.json                       names and firing/resolved; incidents.yml reads these
 """
 import collections
 import datetime
@@ -43,6 +43,7 @@ QUERIES = {
 LOG_FILTER = '|~ "(?i)(error|warn|panic|fatal|timeout|denied|refused)"'
 
 seen = {}  # (fingerprint, startsAt) -> time written; the object name repeats too, so a restart only rewrites
+closed = {}  # the same, for resolved
 written = collections.deque()
 lock = threading.Lock()
 
@@ -172,7 +173,10 @@ def put_object(key, document):
 # ---------- the webhook
 
 def handle(alert):
-    """Writes the bundle of one firing alert, unless it was written already or too many were."""
+    """Writes the bundle of a firing alert, or marks its index object resolved, unless that
+    was done already or too much was written."""
+    resolved = alert.get("status") == "resolved"
+    done = closed if resolved else seen
     labels = alert.get("labels", {})
     name = labels.get("alertname", "")
     fingerprint = alert.get("fingerprint", "")
@@ -182,27 +186,35 @@ def handle(alert):
     began = datetime.datetime.fromisoformat(alert["startsAt"].replace("Z", "+00:00"))
     identity = (fingerprint, alert["startsAt"])
     now = time.time()
-    if now - seen.get(identity, 0) < 86400:
+    if now - done.get(identity, 0) < 86400:
         return
     while written and now - written[0] > 3600:
         written.popleft()
-    if len(written) >= MAX_PER_HOUR:
-        log("rate limit reached, no bundle", "WARN", alert=name)
+    # Resolving an alert that was written is always allowed: else its incident never closes.
+    if len(written) >= MAX_PER_HOUR and not (resolved and identity in seen):
+        log("rate limit reached, nothing written", "WARN", alert=name)
         return  # Alertmanager sends it again after repeat_interval
 
     env = os.environ["ENVIRONMENT"]
     key = f"{env}/{name}-{fingerprint}-{began:%Y%m%dT%H%M}.json"
     severity = labels.get("severity")
     runbook = alert.get("annotations", {}).get("runbook_url", "")
-    put_object(f"bundles/{key}", collect(alert, began.timestamp()))
-    put_object(f"index/{key}", {
+    record = {
         "env": env, "alert": name, "startsAt": f"{began:%Y-%m-%dT%H:%MZ}", "bundle": f"bundles/{key}",
         "severity": severity if severity in ("critical", "warning") else "unknown",
         "runbook": runbook if re.fullmatch(re.escape(RUNBOOKS) + r"[a-z0-9-]+\.md", runbook) else "",
-    })
-    seen[identity] = now
-    written.append(now)
-    log("bundle written", alert=name)
+    }
+    if resolved:
+        # Only the index object is rewritten: the evidence of the firing alert stays.
+        ended = datetime.datetime.fromisoformat(alert["endsAt"].replace("Z", "+00:00"))
+        put_object(f"index/{key}", {**record, "state": "resolved", "endsAt": f"{ended:%Y-%m-%dT%H:%MZ}"})
+    else:
+        put_object(f"bundles/{key}", collect(alert, began.timestamp()))
+        put_object(f"index/{key}", {**record, "state": "firing"})
+    done[identity] = now
+    if not (resolved and identity in seen):
+        written.append(now)
+    log("resolved" if resolved else "bundle written", alert=name)
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -224,7 +236,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             alerts = json.loads(self.rfile.read(length))["alerts"]
             with lock:
                 for alert in alerts:
-                    if alert.get("status") == "firing":
+                    if alert.get("status") in ("firing", "resolved"):
                         handle(alert)
         except Exception as error:  # 500 makes Alertmanager retry
             log("request failed", "ERROR", error=type(error).__name__)
