@@ -37,6 +37,7 @@ module "argocd" {
   host                 = var.domain
   loki_bucket          = data.terraform_remote_state.cluster.outputs.loki_bucket
   backup_bucket        = data.terraform_remote_state.cluster.outputs.backup_bucket
+  incidents_bucket     = data.terraform_remote_state.cluster.outputs.incidents_bucket
   karpenter_node_role  = data.terraform_remote_state.cluster.outputs.karpenter_node_role
   karpenter_queue      = data.terraform_remote_state.cluster.outputs.karpenter_queue
   db_master_secret_arn = data.terraform_remote_state.data.outputs.db_master_secret_arn

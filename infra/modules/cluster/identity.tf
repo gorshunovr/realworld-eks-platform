@@ -72,6 +72,18 @@ locals {
         },
       ]
     }
+    alert-bridge = {
+      namespace       = "monitoring"
+      service_account = "alert-bridge"
+      statements = [
+        {
+          sid       = "WriteBundles"
+          actions   = ["s3:PutObject"]
+          resources = ["${aws_s3_bucket.this["incidents"].arn}/*"]
+          condition = null
+        },
+      ]
+    }
     db-backup = {
       namespace       = "app"
       service_account = "db-backup"

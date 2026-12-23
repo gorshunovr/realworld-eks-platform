@@ -30,6 +30,10 @@ output "backup_bucket" {
   value = module.cluster.backup_bucket
 }
 
+output "incidents_bucket" {
+  value = module.cluster.incidents_bucket
+}
+
 output "certificate_arn" {
   value = module.cluster.certificate_arn
 }
