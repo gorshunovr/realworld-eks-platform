@@ -1,0 +1,16 @@
+# The read-only Grafana login. The container that uses this is in the grafana Application.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: grafana-viewer}
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {kind: ClusterSecretStore, name: aws}
+  dataFrom:
+    - extract: {key: rwp/{{ required "cluster.env" .Values.cluster.env }}/grafana-viewer}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: grafana-viewer}
+data:
+  grafana_viewer.py: |-
+{{ .Files.Get "files/grafana_viewer.py" | indent 4 }}

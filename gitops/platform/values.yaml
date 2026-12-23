@@ -379,6 +379,26 @@ components:
           providers:
             - {name: default, type: file, disableDeletion: true, allowUiUpdates: false, options: {path: /var/lib/grafana/dashboards/default}}
       dashboardsConfigMaps: {default: grafana-dashboards}
+      # Makes the read-only account after every start (platform/monitoring).
+      extraContainers:
+        - name: viewer
+          image: docker.io/library/python:3.14-alpine@sha256:9d944bbbe74e157fd2489f44c5217fdf29c5edde90a11f1a99626570ae0ce193
+          command: [python3, -B, /app/grafana_viewer.py]
+          env:
+            - {name: ADMIN_USER, valueFrom: {secretKeyRef: {name: grafana-admin, key: username}}}
+            - {name: ADMIN_PASSWORD, valueFrom: {secretKeyRef: {name: grafana-admin, key: password}}}
+            - {name: VIEWER_USER, valueFrom: {secretKeyRef: {name: grafana-viewer, key: username}}}
+            - {name: VIEWER_PASSWORD, valueFrom: {secretKeyRef: {name: grafana-viewer, key: password}}}
+          resources:
+            requests: {cpu: 5m, memory: 24Mi}
+            limits: {memory: 64Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts: [{name: viewer, mountPath: /app, readOnly: true}]
+      extraContainerVolumes:
+        - {name: viewer, configMap: {name: grafana-viewer}}
 
   # dashboards, alert rules, log shipping config, the Grafana password, the alert bridge
   - name: monitoring-config
