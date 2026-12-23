@@ -1,8 +1,11 @@
 name: Incidents
 
-# One issue per new incident: alert name, environment, severity, runbook link and
-# bundle key, nothing else. The repository is public, so the evidence stays in S3;
-# this role can read only the index objects, which hold no evidence.
+# Alerts to incidents (.github/scripts/incidents.py):
+#   - one open issue per environment; further alerts within 24 hours join it
+#   - when its alerts stop: comment, write the record, close
+#   - while critical ones fire: start agent.yml (at most one run per environment)
+# The repository is public, so the evidence stays in S3. The "open" job can read only the
+# index objects, which hold no evidence.
 on:
   schedule:
     - cron: "*/10 * * * *"
@@ -20,30 +23,40 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      contents: read
       id-token: write
       issues: write
+      actions: write # start agent.yml; GITHUB_TOKEN events start nothing but dispatches
     env:
       # GitHub hides secrets in logs, also inside the variables that contain them.
       ACCOUNT_MASK: ${{ secrets.AWS_ACCOUNT_ID }}
+    outputs:
+      records: ${{ steps.route.outputs.records }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the agent's earlier actions are commits
+          persist-credentials: false
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ vars.ROLE_PLAN }}
           aws-region: ${{ vars.AWS_REGION }}
           mask-aws-account-id: true
-      - name: Read the index of the last 24 hours
+      - name: Read the index of the last 7 days
         env:
           STAGING_UP: ${{ vars.STAGING_UP }}
           PROD_UP: ${{ vars.PROD_UP }}
         run: |
           : >"$RUNNER_TEMP/index.jsonl"
-          since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%S)
+          since=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%S)
+          up=
           for env in staging prod; do
-            up=$STAGING_UP
-            [ "$env" = staging ] || up=$PROD_UP
-            [ "$up" = true ] || continue
+            on=$STAGING_UP
+            [ "$env" = staging ] || on=$PROD_UP
+            [ "$on" = true ] || continue
             bucket=$(aws s3api list-buckets --query "Buckets[?starts_with(Name, 'rwp-$env-incidents-')].Name | [0]" --output text)
             [ "$bucket" != None ] || { echo "no incidents bucket for $env yet"; continue; }
+            up="$up $env"
             keys=$(aws s3api list-objects-v2 --bucket "$bucket" --prefix "index/$env/" \
               --query "Contents[?LastModified>='$since'].[Key]" --output text)
             while read -r key; do
@@ -51,29 +64,38 @@ jobs:
               aws s3 cp "s3://$bucket/$key" - | jq -c . >>"$RUNNER_TEMP/index.jsonl"
             done <<<"$keys"
           done
-      - name: Open the missing issues
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+          echo "UP=$up" >>"$GITHUB_ENV"
+      - name: Route, resolve, start the agent
+        id: route
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          OWNER_ID: ${{ github.repository_owner_id }}
+          AGENT_ENABLED: ${{ vars.AGENT_ENABLED }}
+        run: INDEX_FILE=$RUNNER_TEMP/index.jsonl python3 -I -B .github/scripts/agent_cli.py incidents
+
+  record:
+    needs: open
+    if: needs.open.outputs.records != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: agent # the only environment the incident role trusts
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ACCOUNT_MASK: ${{ secrets.AWS_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          script: |
-            const fs = require('fs');
-            const lines = fs.readFileSync(`${process.env.RUNNER_TEMP}/index.jsonl`, 'utf8').split('\n').filter(Boolean);
-            if (!lines.length) return;
-            const known = await github.paginate(github.rest.issues.listForRepo,
-              {...context.repo, state: 'all', labels: 'incident', creator: 'github-actions[bot]', per_page: 100});
-            const bodies = known.map(i => i.body ?? '').join('\n');
-            const runbooks = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/blob/main/docs/runbooks/`;
-            let opened = 0;
-            for (const line of lines) {
-              const i = JSON.parse(line);
-              // Everything that reaches a public issue is checked against a fixed shape.
-              const ok = ['staging', 'prod'].includes(i.env) && /^[A-Za-z0-9_]{1,80}$/.test(i.alert)
-                && /^bundles\/(staging|prod)\/[A-Za-z0-9_]{1,80}-[0-9a-f]{8,64}-\d{8}T\d{4}\.json$/.test(i.bundle)
-                && ['critical', 'warning', 'unknown'].includes(i.severity);
-              if (!ok) { core.warning('skipped a malformed index object'); continue; }
-              if (bodies.includes(i.bundle)) continue;
-              const file = String(i.runbook).startsWith(runbooks) ? String(i.runbook).slice(runbooks.length) : '';
-              const runbook = /^[a-z0-9-]+\.md$/.test(file) ? runbooks + file : 'none';
-              await github.rest.issues.create({...context.repo, title: `${i.alert} (${i.env})`, labels: ['incident'],
-                body: `severity: ${i.severity}\nrunbook: ${runbook}\nbundle: ${i.bundle}\n`});
-              if (++opened === 5) { core.warning('five issues opened; the rest follow in the next run'); break; }
-            }
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.ROLE_PLAN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+      - name: Store the records
+        env:
+          RECORDS: ${{ needs.open.outputs.records }}
+          ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: bash .github/scripts/upload-records.sh
