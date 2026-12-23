@@ -3,20 +3,19 @@ repoURL: https://github.com/gorshunovr/realworld-eks-platform.git
 revision: main
 serviceMonitors: true # their CRD is installed first, at wave -2
 cluster: {} # set by bootstrap/appset.yaml
+# A component without a path is a Helm chart: versions/<env>.yaml says where from and which version.
 
 components:
   # ---- wave -2: the monitoring CRDs, so that every later chart can ship a ServiceMonitor
   - name: prometheus-operator-crds
     wave: -2
     namespace: monitoring
-    chart: {repo: https://prometheus-community.github.io/helm-charts, name: prometheus-operator-crds, version: 34.0.0}
     values: ""
 
   # ---- wave -1: issues the load balancer controller's webhook certificate
   - name: cert-manager
     wave: -1
     namespace: cert-manager
-    chart: {repo: https://charts.jetstack.io, name: cert-manager, version: v1.22.0}
     values: |
       crds:
         enabled: true
@@ -36,7 +35,6 @@ components:
   - name: aws-load-balancer-controller
     wave: 0
     namespace: kube-system
-    chart: {repo: https://aws.github.io/eks-charts, name: aws-load-balancer-controller, version: 3.8.0}
     # Left alone, the chart makes a new webhook certificate on every render and the
     # halves can end up mismatched. cert-manager keeps one and fills in caBundle.
     ignoreDifferences:
@@ -58,7 +56,6 @@ components:
   - name: external-secrets
     wave: 0
     namespace: external-secrets
-    chart: {repo: https://charts.external-secrets.io, name: external-secrets, version: 3.0.0}
     values: |
       serviceAccount:
         name: external-secrets
@@ -68,7 +65,6 @@ components:
   - name: kyverno
     wave: 0
     namespace: kyverno
-    chart: {repo: https://kyverno.github.io/kyverno/, name: kyverno, version: 3.10.0}
     values: |
       config:
         webhooks:
@@ -83,7 +79,6 @@ components:
   - name: argo-rollouts
     wave: 0
     namespace: argo-rollouts
-    chart: {repo: https://argoproj.github.io/argo-helm, name: argo-rollouts, version: 2.44.2}
     values: |
       controller:
         metrics:
@@ -94,7 +89,6 @@ components:
   - name: karpenter
     wave: 0
     namespace: kube-system
-    chart: {repo: public.ecr.aws/karpenter, name: karpenter, version: 1.15.5}
     values: |
       settings:
         clusterName: {{ .Values.cluster.name }}
@@ -111,7 +105,6 @@ components:
   - name: external-dns
     wave: 0
     namespace: external-dns
-    chart: {repo: https://kubernetes-sigs.github.io/external-dns/, name: external-dns, version: 1.24.0}
     # Both environments share one zone. The owner ID and domain filter keep each one to its own records.
     # The dot in txtPrefix keeps ownership records under the filter.
     values: |
@@ -140,7 +133,6 @@ components:
   - name: reloader
     wave: 1
     namespace: reloader
-    chart: {repo: https://stakater.github.io/stakater-charts, name: reloader, version: 2.2.21}
     values: |
       reloader:
         isArgoRollouts: true
@@ -183,7 +175,6 @@ components:
   - name: kube-prometheus-stack
     wave: 2
     namespace: monitoring
-    chart: {repo: https://prometheus-community.github.io/helm-charts, name: kube-prometheus-stack, version: 96.9.1}
     values: |
       fullnameOverride: kps
       crds: {enabled: false}            # installed at wave -2
@@ -265,7 +256,6 @@ components:
   - name: loki
     wave: 2
     namespace: monitoring
-    chart: {repo: https://grafana-community.github.io/helm-charts, name: loki, version: 22.6.0}
     values: |
       deploymentMode: Monolithic
       loki:
@@ -319,7 +309,6 @@ components:
   - name: alloy
     wave: 2
     namespace: monitoring
-    chart: {repo: https://grafana.github.io/helm-charts, name: alloy, version: 1.17.0}
     values: |
       alloy:
         configMap: {create: false, name: alloy-config, key: config.alloy} # platform/monitoring
@@ -349,7 +338,6 @@ components:
   - name: grafana
     wave: 2
     namespace: monitoring
-    chart: {repo: https://grafana-community.github.io/helm-charts, name: grafana, version: 15.5.0}
     values: |
       # Stateless: users, data sources and dashboards all come from git and Secrets Manager.
       persistence: {enabled: false}

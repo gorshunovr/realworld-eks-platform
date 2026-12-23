@@ -4,8 +4,8 @@
 |---|---|---|
 | `ci.yml` | pull requests, `main` | required checks `app`, `frontend`, `terraform`, `gitops`, `security` |
 | `build.yml` | app changes on `main` | build, scan, push, sign, write the digests to staging |
-| `staging-verify.yml` | digest commit | Playwright and k6 against staging, status `staging-verified` |
-| `promote.yml` | manual | pull request copying the verified digests to prod |
+| `staging-verify.yml` | digest or staging chart version commit | waits for ArgoCD, then Playwright and k6 against staging, status `staging-verified` |
+| `promote.yml` | hourly, manual | pull request copying verified digests and chart versions to prod |
 | `infra.yml` | `infra/` pull requests, merges, manual | plan; apply `network`, `cluster`, `data`: safe plans alone, others after approval |
 | `uptime.yml` | every 15 minutes, weekly | issue while prod is down; cost reminder |
 | `spec.yml` | weekly | API spec against upstream HEAD |
@@ -38,7 +38,23 @@ To switch over, in this order: create `infra-approval` with yourself as reviewer
 
 **Actions:** allow GitHub Actions to create pull requests (for `promote.yml`); require approval for workflows from outside collaborators.
 
-**Renovate:** install the Renovate app on the repository; it reads `.github/renovate.json`. The tool versions and hashes in `.github/scripts/install-tools.sh` are raised by hand.
+**Renovate:** the tool versions and hashes in `.github/scripts/install-tools.sh` are raised by hand; the rest is below.
+
+## Releases without a person
+
+Renovate pull request (all update types, majors one each, at least 3 days after the release) → required checks → Renovate merges it → staging → `staging-verify.yml` → a soak of `PROMOTE_SOAK_MINUTES` (default 60) with no incident → `promote.yml` opens the promotion, which merges when its checks pass.
+
+Set up once:
+1. Install the [Renovate app](https://github.com/apps/renovate) for this repository only.
+2. Settings → General → Pull Requests: **Allow auto-merge** and **Allow squash merging**.
+3. Keep the ruleset as it is, with **no required approvals** (else nothing merges by itself). Do not add Renovate to the bypass list.
+4. Keep staging up (`STAGING_UP`): with staging down nothing is verified, so nothing reaches prod.
+
+Renovate merges only its own pull requests (it is built into the app); `promote.yml` enables auto-merge only on the pull request it opened itself.
+
+**What goes to prod alone:** changes whose every commit is a merged pull request of the Renovate app (numeric id in `promote_gate.py`). Anything else waits for **Run workflow** on `promote.yml`, unless the repository variable `AUTO_PROMOTE` is `true`.
+
+**What stops it:** an open incident, a staging incident since the verification, or a rollback by the agent. After a rollback, run `promote.yml` by hand once (merge its pull request); automatic promotion then resumes.
 
 ## k6 baseline
 

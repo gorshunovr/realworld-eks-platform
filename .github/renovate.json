@@ -6,30 +6,36 @@
   "prConcurrentLimit": 5,
   "enabledManagers": ["gomod", "npm", "dockerfile", "docker-compose", "github-actions", "terraform", "custom.regex"],
   "postUpdateOptions": ["gomodTidy"],
+  "automerge": true,
+  "automergeType": "pr",
+  "automergeStrategy": "squash",
+  "platformAutomerge": true,
+  "minimumReleaseAge": "3 days",
   "customManagers": [
     {
       "customType": "regex",
-      "managerFilePatterns": ["/^gitops/platform/values\\.yaml$/"],
-      "matchStrings": ["chart: \\{repo: (?<registryUrl>https://[^,]+), name: (?<depName>[^,]+), version: (?<currentValue>[^}]+)\\}"],
+      "managerFilePatterns": ["/^gitops/platform/versions/staging\\.yaml$/"],
+      "matchStrings": ["\\{repo: (?<registryUrl>https://[^,]+), name: (?<depName>[^,]+), version: (?<currentValue>[^}]+)\\}"],
       "datasourceTemplate": "helm"
     },
     {
       "customType": "regex",
-      "managerFilePatterns": ["/^gitops/platform/values\\.yaml$/"],
-      "matchStrings": ["chart: \\{repo: (?<registry>public\\.ecr\\.aws/[^,]+), name: (?<chart>[^,]+), version: (?<currentValue>[^}]+)\\}"],
+      "managerFilePatterns": ["/^gitops/platform/versions/staging\\.yaml$/"],
+      "matchStrings": ["\\{repo: (?<registry>public\\.ecr\\.aws/[^,]+), name: (?<chart>[^,]+), version: (?<currentValue>[^}]+)\\}"],
       "datasourceTemplate": "docker",
       "depNameTemplate": "{{{registry}}}/{{{chart}}}"
     }
   ],
   "packageRules": [
     {
-      "description": "One weekly pull request for everything that is not a major version",
+      "description": "One weekly pull request for everything that is not a major version; each major gets its own",
       "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
       "groupName": "weekly updates"
     },
     {
       "description": "Charts change what runs in the cluster, so they get their own pull request",
-      "matchFileNames": ["gitops/platform/values.yaml"],
+      "matchFileNames": ["gitops/platform/versions/staging.yaml"],
+      "matchUpdateTypes": ["minor", "patch"],
       "groupName": "helm charts"
     }
   ]

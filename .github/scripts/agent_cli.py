@@ -28,6 +28,7 @@ import actions  # noqa: E402
 import gate_filter  # noqa: E402
 import incidents  # noqa: E402
 import operations  # noqa: E402
+import promote_gate  # noqa: E402
 from redact import findings  # noqa: E402
 
 POLICY = json.loads((ROOT / ".github/scripts/agent-policy.json").read_text())
@@ -288,8 +289,7 @@ def act():
     report(number, text, action=decision["action"], target=decision["target"], commit=sha)
     if decision["action"] == "rollback" and environment == "prod":
         # promote.yml takes the newest staging-verified status: make it refuse the bad release.
-        verified = actions.git(ROOT, "log", "-1", "--format=%H", "--",
-                               *(actions.envs_file(a, "staging") for a in actions.APPS)).strip()
+        verified = actions.git(ROOT, "log", "-1", "--format=%H", "--", *promote_gate.STAGING_FILES).strip()
         repo_api("POST", f"/statuses/{verified}", {
             "state": "failure", "context": "staging-verified",
             "description": f"prod was rolled back by the agent, issue #{number}"})

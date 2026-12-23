@@ -1,13 +1,15 @@
 name: Staging verify
 
-# Runs after a digest commit. Success records the commit status
-# "staging-verified", which promote.yml requires.
+# Runs after a digest commit or new chart versions for staging. Waits until ArgoCD there
+# has rolled the commit out, tests, and records the commit status "staging-verified",
+# which promote.yml requires.
 on:
   push:
     branches: [main]
     paths:
       - gitops/apps/api/envs/staging.yaml
       - gitops/apps/frontend/envs/staging.yaml
+      - gitops/platform/versions/staging.yaml
   workflow_dispatch:
 
 permissions: {}
@@ -36,9 +38,11 @@ jobs:
         id: find
         run: |
           files=(gitops/apps/api/envs/staging.yaml gitops/apps/frontend/envs/staging.yaml)
-          commit=$(git log -1 --format=%H -- "${files[@]}")
-          source=$(git log -1 --format='%(trailers:key=Source,valueonly)' "$commit" | head -1)
-          [[ $source =~ ^[0-9a-f]{40}$ ]] || { echo "::error::$commit has no Source trailer; not a build.yml digest commit"; exit 1; }
+          # The status goes on the newest change; the images come from the newest digest commit.
+          commit=$(git log -1 --format=%H -- "${files[@]}" gitops/platform/versions/staging.yaml)
+          digests=$(git log -1 --format=%H -- "${files[@]}")
+          source=$(git log -1 --format='%(trailers:key=Source,valueonly)' "$digests" | head -1)
+          [[ $source =~ ^[0-9a-f]{40}$ ]] || { echo "::error::$digests has no Source trailer; not a build.yml digest commit"; exit 1; }
           printf 'commit=%s\nsource=%s\n' "$commit" "$source" >>"$GITHUB_OUTPUT"
       - name: Staging is down
         if: vars.STAGING_UP != 'true'
@@ -55,8 +59,51 @@ jobs:
             });
             await core.summary.addHeading(title).addRaw(summary).write();
 
-  verify:
+  # A job of its own: the AWS role stays away from the tests and their npm packages.
+  # The signal is the alert bridge's report of every ArgoCD application, read from the
+  # one prefix the read-only CI role may read (index/).
+  rollout:
     needs: gate
+    if: vars.STAGING_UP == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ACCOUNT_MASK: ${{ secrets.AWS_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.ROLE_PLAN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+      - name: Wait until ArgoCD has rolled it out and everything is healthy
+        env:
+          COMMIT: ${{ needs.gate.outputs.commit }}
+        run: |
+          bucket=$(aws s3api list-buckets --query "Buckets[?starts_with(Name, 'rwp-staging-incidents-')].Name | [0]" --output text)
+          [ "$bucket" != None ] || { echo "::error::no incidents bucket for staging"; exit 1; }
+          good=0
+          deadline=$((SECONDS + 1800))
+          # Twice in a row, a minute apart: health lags behind sync.
+          while [ "$good" -lt 2 ]; do
+            [ "$SECONDS" -lt "$deadline" ] || { echo "::error::ArgoCD did not roll out $COMMIT in time"; exit 1; }
+            sleep 60
+            if aws s3 cp "s3://$bucket/index/status/staging.json" "$RUNNER_TEMP/status.json" --only-show-errors &&
+              python3 -I -B .github/scripts/promote_gate.py rolled-out "$RUNNER_TEMP/status.json"; then
+              good=$((good + 1))
+            else
+              good=0
+            fi
+          done
+
+  verify:
+    needs: [gate, rollout]
     if: vars.STAGING_UP == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45

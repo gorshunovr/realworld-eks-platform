@@ -1,9 +1,14 @@
+{{- /* A component without a path is a chart; its version is per environment. */}}
+{{- $env := required "cluster.env is required" .Values.cluster.env }}
+{{- $charts := (.Files.Get (printf "versions/%s.yaml" $env) | fromYaml).charts | default dict }}
 {{- range .Values.components }}
 {{- $values := .values | default "" }}
-{{- if .chart }}
-{{- $values = tpl $values $ }}
-{{- else }}
+{{- $chart := dict }}
+{{- if .path }}
 {{- $values = printf "%s\n%s" (toYaml (dict "cluster" $.Values.cluster "serviceMonitors" $.Values.serviceMonitors)) $values }}
+{{- else }}
+{{- $chart = required (printf "no chart %s in versions/%s.yaml" .name $env) (get $charts .name) }}
+{{- $values = tpl $values $ }}
 {{- end }}
 ---
 apiVersion: argoproj.io/v1alpha1
@@ -18,10 +23,10 @@ metadata:
 spec:
   project: {{ .project | default "platform" }}
   source:
-    {{- if .chart }}
-    repoURL: {{ .chart.repo }}
-    chart: {{ .chart.name }}
-    targetRevision: {{ .chart.version }}
+    {{- if $chart }}
+    repoURL: {{ $chart.repo }}
+    chart: {{ $chart.name }}
+    targetRevision: {{ $chart.version }}
     {{- else }}
     repoURL: {{ $.Values.repoURL }}
     targetRevision: {{ $.Values.revision }}

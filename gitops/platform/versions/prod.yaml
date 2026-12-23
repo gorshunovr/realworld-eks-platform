@@ -1,0 +1,17 @@
+# Helm chart versions of one environment, read by templates/applications.yaml.
+# Renovate raises staging.yaml only; promote.yml copies the verified file to prod.yaml.
+# One line per chart: Renovate's pattern (.github/renovate.json) reads this shape.
+charts:
+  prometheus-operator-crds: {repo: https://prometheus-community.github.io/helm-charts, name: prometheus-operator-crds, version: 34.0.0}
+  cert-manager: {repo: https://charts.jetstack.io, name: cert-manager, version: v1.22.0}
+  aws-load-balancer-controller: {repo: https://aws.github.io/eks-charts, name: aws-load-balancer-controller, version: 3.8.0}
+  external-secrets: {repo: https://charts.external-secrets.io, name: external-secrets, version: 3.0.0}
+  kyverno: {repo: https://kyverno.github.io/kyverno/, name: kyverno, version: 3.10.0}
+  argo-rollouts: {repo: https://argoproj.github.io/argo-helm, name: argo-rollouts, version: 2.44.2}
+  karpenter: {repo: public.ecr.aws/karpenter, name: karpenter, version: 1.15.5}
+  external-dns: {repo: https://kubernetes-sigs.github.io/external-dns/, name: external-dns, version: 1.24.0}
+  reloader: {repo: https://stakater.github.io/stakater-charts, name: reloader, version: 2.2.21}
+  kube-prometheus-stack: {repo: https://prometheus-community.github.io/helm-charts, name: kube-prometheus-stack, version: 96.9.1}
+  loki: {repo: https://grafana-community.github.io/helm-charts, name: loki, version: 22.6.0}
+  alloy: {repo: https://grafana.github.io/helm-charts, name: alloy, version: 1.17.0}
+  grafana: {repo: https://grafana-community.github.io/helm-charts, name: grafana, version: 15.5.0}

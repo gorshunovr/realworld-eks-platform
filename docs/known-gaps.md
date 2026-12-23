@@ -8,6 +8,9 @@ What a real production service would need and this exercise leaves out on purpos
 - **Past incidents are stored, not studied.** Records and traces go to the incidents bucket and nothing reads them: nothing searches for patterns, turns repeated incidents into a problem record, or gives earlier fixes to the agent.
 - **A rollback does not hold back the next build.** The bad change stays on `main`, so the next push of app code deploys it to staging again, until someone reverts it.
 - **No tracing.** Metrics and logs only.
+- **Only image digests and chart versions are staged.** Templates, chart values, policies, the alert bridge and dashboards in `gitops/` are shared: a merge changes staging and prod at once.
+- **Staging proves little about some updates.** Automatic updates rest on CI and the staging tests. An update of a GitHub Action or a Terraform provider is not exercised by staging, yet runs in pipelines that hold cloud roles; the 3-day minimum age is the only extra guard. An incident that opens while a promotion's checks run does not stop that merge until the next hourly run.
+- **A promoted change is not verified in prod** beyond the canary analysis of the API.
 
 ## Resilience
 - One region and one AWS account. The organization's policy allows only `us-east-1`.

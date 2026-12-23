@@ -75,6 +75,9 @@ The `argocd` layer installs ArgoCD in namespace `argocd`, one root app that sync
 
 ## Delivery
 - The digest lives in `gitops/apps/<app>/envs/<env>.yaml` under `image.digest`. CI writes staging with a deploy key; prod changes only through a promotion pull request.
+- Helm chart versions live per environment in `gitops/platform/versions/<env>.yaml`; Renovate raises staging, the promotion copies it to prod.
+- `staging-verify.yml` first waits for `index/status/staging.json` (written by the alert bridge every minute: ArgoCD application names, sync, health, revision) to show the commit rolled out and healthy.
+- `promote.yml` (hourly and by hand) follows `.github/scripts/promote_gate.py`. On the schedule it needs: verified, soaked, no incident, no agent rollback since the last promotion by hand, and only Renovate changes unless `AUTO_PROMOTE` is `true`.
 - Repository variables: `AWS_REGION`, `ECR_REGISTRY`, `ROLE_PUSH`, `ROLE_PLAN`, `ROLE_APPLY`, `DOMAIN`, `STAGING_UP`, `PROD_UP`. Repository secret: `AWS_ACCOUNT_ID`, which only hides the account ID in logs. GitHub environments: `infra-staging`, `infra-prod`, `infra-approval`, `release`, `agent`.
 - `infra.yml` applies `network`, `cluster`, `data` after a merge: a plan that `.github/scripts/infra_classify.py` calls SAFE (allow-list, deny by default) applies alone in `infra-<env>`, anything else after the owner approves in `infra-approval`. Plans never leave their job.
 - Required checks: `app`, `frontend`, `terraform`, `gitops`, `security`.

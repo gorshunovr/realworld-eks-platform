@@ -3,7 +3,7 @@
 ## How it bootstraps
 1. Terraform installs ArgoCD in `argocd`, the cluster secret (label `environment`, annotations) and one root Application for `gitops/bootstrap` on `main`.
 2. `bootstrap/` adds the AppProjects and an ApplicationSet. For the cluster secret it creates `rwp-<env>`, which renders `platform/` with the annotations as values.
-3. `platform/values.yaml` lists every Application with its sync wave and pinned chart version.
+3. `platform/values.yaml` lists every Application with its sync wave; `platform/versions/<env>.yaml` pins each chart's version per environment, so a new version reaches staging before prod.
 
 | Wave | Applications |
 |---|---|

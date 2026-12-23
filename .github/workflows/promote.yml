@@ -1,10 +1,16 @@
 name: Promote to prod
 
-# Opens a pull request that copies the verified staging digests to prod.
-# A pull request opened with GITHUB_TOKEN starts no workflows, so after opening
-# it we push an empty commit with the deploy key: that runs the required checks.
+# Opens a pull request that copies what staging verified (image digests and chart
+# versions) to prod. .github/scripts/promote_gate.py decides:
+#   by hand (Run workflow)  needs staging-verified; you merge the pull request
+#   on the schedule         also a soak time, no incident, no rollback waiting, and only
+#                           dependency updates unless AUTO_PROMOTE is true; merges itself
+# A pull request opened with GITHUB_TOKEN starts no workflows, so after opening it we
+# push an empty commit with the deploy key: that runs the required checks.
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "23 * * * *"
 
 permissions: {}
 
@@ -19,71 +25,69 @@ jobs:
     timeout-minutes: 10
     environment: release
     permissions:
-      contents: read
+      contents: write # to let GitHub merge the promotion when its checks pass
+      issues: read
       statuses: read
       pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked]
         with:
           fetch-depth: 0
           ssh-key: ${{ secrets.DEPLOY_KEY }}
-      - name: Find the staging deployment
-        id: find
-        run: |
-          commit=$(git log -1 --format=%H -- gitops/apps/api/envs/staging.yaml gitops/apps/frontend/envs/staging.yaml)
-          echo "commit=$commit" >>"$GITHUB_OUTPUT"
-      - name: Require staging-verified
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      - name: May this go to prod?
+        id: gate
         env:
-          COMMIT: ${{ steps.find.outputs.commit }}
-        with:
-          script: |
-            const {data} = await github.rest.repos.listCommitStatusesForRef({...context.repo, ref: process.env.COMMIT, per_page: 100});
-            const latest = data.find(s => s.context === 'staging-verified'); // newest first
-            if (latest?.state !== 'success' || latest.creator.login !== 'github-actions[bot]') {
-              core.setFailed(`refusing: ${process.env.COMMIT} has no successful staging-verified status`);
-            }
-      - name: Push the promotion branch
-        id: branch
-        env:
-          COMMIT: ${{ steps.find.outputs.commit }}
+          GITHUB_TOKEN: ${{ github.token }}
+          AUTO_PROMOTE: ${{ vars.AUTO_PROMOTE }}
+          SOAK_MINUTES: ${{ vars.PROMOTE_SOAK_MINUTES }}
+        run: python3 -I -B .github/scripts/promote_gate.py decide
+      - name: Refuse, and stop a waiting promotion from merging
+        if: steps.gate.outputs.decision == 'blocked'
         run: |
-          .github/scripts/install-tools.sh yq
-          export PATH="$HOME/.local/rwp-tools:$PATH"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          branch=promote/${COMMIT::12}
-          git switch -c "$branch"
-          for app in api frontend; do
-            D=$(yq '.image.digest' "gitops/apps/$app/envs/staging.yaml") \
-              yq -i '.image.digest = strenv(D)' "gitops/apps/$app/envs/prod.yaml"
-          done
-          if git diff --quiet; then
-            echo "prod already has the staging digests" >>"$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          git commit -q -am "deploy(prod): promote staging digests from ${COMMIT::12}"
-          git push -q --force origin "$branch"
-          echo "name=$branch" >>"$GITHUB_OUTPUT"
+          gh api "repos/$REPO/pulls?state=open&per_page=100" \
+            --jq '.[] | select(.head.ref | startswith("promote/")) | select(.auto_merge != null) | .number' |
+            while read -r number; do gh pr merge "$number" --repo "$REPO" --disable-auto; done
+          [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] || exit 1
       - name: Open the pull request
-        if: steps.branch.outputs.name != ''
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        if: steps.gate.outputs.decision == 'go'
         env:
-          BRANCH: ${{ steps.branch.outputs.name }}
-          COMMIT: ${{ steps.find.outputs.commit }}
-        with:
-          script: |
-            const head = process.env.BRANCH;
-            const {data: open} = await github.rest.pulls.list({...context.repo, head: `${context.repo.owner}:${head}`, state: 'open'});
-            const pr = open[0] ?? (await github.rest.pulls.create({
-              ...context.repo, head, base: 'main', title: `Promote to prod (${process.env.COMMIT.slice(0, 12)})`,
-              body: `Copies the image digests verified on staging (status \`staging-verified\` on ${process.env.COMMIT}) to prod.`,
-            })).data;
-            await core.summary.addRaw(pr.html_url).write();
-      - name: Start the required checks
-        if: steps.branch.outputs.name != ''
-        env:
-          BRANCH: ${{ steps.branch.outputs.name }}
+          COMMIT: ${{ steps.gate.outputs.commit }}
         run: |
-          git commit -q --allow-empty -m "ci: run the required checks"
-          git push -q origin "$BRANCH"
+          branch=promote/${COMMIT::12}
+          mine() { # our open pull requests for promotions: number and branch
+            gh api "repos/$REPO/pulls?state=open&per_page=100" --jq '.[]
+              | select(.user.id == 41898282 and .head.repo.full_name == env.REPO)
+              | select(.head.ref | startswith("promote/")) | "\(.number) \(.head.ref)"'
+          }
+          number=$(mine | awk -v b="$branch" '$2 == b { print $1 }')
+          if [ -z "$number" ]; then
+            # An older promotion must not merge after this one.
+            mine | while read -r old _; do gh pr close "$old" --repo "$REPO"; done
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git switch -q -c "$branch"
+            .github/scripts/install-tools.sh yq
+            export PATH="$HOME/.local/rwp-tools:$PATH"
+            for app in api frontend; do
+              D=$(yq '.image.digest' "gitops/apps/$app/envs/staging.yaml") \
+                yq -i '.image.digest = strenv(D)' "gitops/apps/$app/envs/prod.yaml"
+            done
+            cp gitops/platform/versions/staging.yaml gitops/platform/versions/prod.yaml
+            git commit -q -am "deploy(prod): promote what staging verified at ${COMMIT::12}"
+            git push -q --force origin "$branch"
+            url=$(gh pr create --repo "$REPO" --base main --head "$branch" --title "Promote to prod (${COMMIT::12})" \
+              --body "Copies the image digests and chart versions verified on staging (status staging-verified on $COMMIT) to prod.")
+            echo "$url" >>"$GITHUB_STEP_SUMMARY"
+            number=${url##*/}
+            git commit -q --allow-empty -m "ci: run the required checks"
+            git push -q origin "$branch"
+          fi
+          # Only the scheduled run merges by itself, only this pull request, only at this commit.
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            state=$(gh api "repos/$REPO/pulls/$number" --jq '"\(.auto_merge != null) \(.head.sha)"')
+            [ "${state%% *}" = true ] ||
+              gh pr merge "$number" --repo "$REPO" --auto --squash --match-head-commit "${state#* }"
+          fi
