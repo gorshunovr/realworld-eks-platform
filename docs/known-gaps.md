@@ -3,9 +3,10 @@
 What a real production service would need and this exercise leaves out on purpose.
 
 ## Operations
-- **Nobody is paged.** Critical alerts become GitHub issues, and GitHub may email the owner about them. There is no on-call schedule, no escalation and no phone call. A real service would send critical alerts to a pager.
-- **GitHub starts scheduled jobs late at busy times.** The path from alert to issue depends on one. A direct, authenticated trigger from the cluster would be faster, but the cluster would then hold a GitHub credential.
-- **Past incidents are stored, not studied.** Nothing searches them for patterns, turns repeated incidents into a problem record, or gives earlier fixes to the agent.
+- **Nobody is paged.** Alerts become GitHub issues. When the agent hands over it assigns and mentions the owner, and GitHub may email them. There is no on-call schedule, no escalation and no phone call. A real service would send critical alerts to a pager.
+- **GitHub starts scheduled jobs late at busy times.** The path from alert to issue, to the agent's first run, its later runs and the closing of an incident all depend on one that runs every 10 minutes. A direct, authenticated trigger from the cluster would be faster, but the cluster would then hold a GitHub credential.
+- **Past incidents are stored, not studied.** Records and traces go to the incidents bucket and nothing reads them: nothing searches for patterns, turns repeated incidents into a problem record, or gives earlier fixes to the agent.
+- **A rollback does not hold back the next build.** The bad change stays on `main`, so the next push of app code deploys it to staging again, until someone reverts it.
 - **No tracing.** Metrics and logs only.
 
 ## Resilience
