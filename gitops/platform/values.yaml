@@ -65,6 +65,11 @@ components:
   - name: kyverno
     wave: 0
     namespace: kyverno
+    # ArgoCD adds these for the chart's pre-delete hooks. Without them here, the parent
+    # app would remove them at every sync.
+    finalizers:
+      - pre-delete-finalizer.argocd.argoproj.io
+      - pre-delete-finalizer.argocd.argoproj.io/cleanup
     values: |
       config:
         webhooks:
