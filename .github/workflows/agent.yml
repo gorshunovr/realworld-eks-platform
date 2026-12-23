@@ -297,7 +297,7 @@ jobs:
           # log. So the check comes first, with the checker of main, not the model's copy.
           check() { python3 -I -B gitops/platform/monitoring/files/redact.py check "$1" <"$2"; }
           kind='plan'
-          [ "$MODE" != build ] || kind=diff
+          [ "$MODE" != build ] || kind='diff'
           if ! found=$(check "$kind" "$result"); then
             # A rollback must not fail because of its explanation: drop only that.
             if [ "$MODE" = incident ] && jq -ce '.reason = "(withheld: it looked like private data)"' "$result" >"$result.safe" &&
