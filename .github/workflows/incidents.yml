@@ -32,6 +32,7 @@ jobs:
       ACCOUNT_MASK: ${{ secrets.AWS_ACCOUNT_ID }}
     outputs:
       records: ${{ steps.route.outputs.records }}
+      buckets: ${{ steps.index.outputs.buckets }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,6 +44,7 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
           mask-aws-account-id: true
       - name: Read the index of the last 7 days
+        id: index
         env:
           STAGING_UP: ${{ vars.STAGING_UP }}
           PROD_UP: ${{ vars.PROD_UP }}
@@ -50,6 +52,7 @@ jobs:
           : >"$RUNNER_TEMP/index.jsonl"
           since=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%S)
           up=
+          buckets=
           for env in staging prod; do
             on=$STAGING_UP
             [ "$env" = staging ] || on=$PROD_UP
@@ -57,6 +60,7 @@ jobs:
             bucket=$(aws s3api list-buckets --query "Buckets[?starts_with(Name, 'rwp-$env-incidents-')].Name | [0]" --output text)
             [ "$bucket" != None ] || { echo "no incidents bucket for $env yet"; continue; }
             up="$up $env"
+            buckets="$buckets $env=$bucket"
             keys=$(aws s3api list-objects-v2 --bucket "$bucket" --prefix "index/$env/" \
               --query "Contents[?LastModified>='$since'].[Key]" --output text)
             while read -r key; do
@@ -65,6 +69,7 @@ jobs:
             done <<<"$keys"
           done
           echo "UP=$up" >>"$GITHUB_ENV"
+          echo "buckets=$buckets" >>"$GITHUB_OUTPUT"
       - name: Route, resolve, start the agent
         id: route
         env:
@@ -88,14 +93,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
-        with:
-          role-to-assume: ${{ vars.ROLE_PLAN }}
-          aws-region: ${{ vars.AWS_REGION }}
-          mask-aws-account-id: true
       - name: Store the records
         env:
           RECORDS: ${{ needs.open.outputs.records }}
+          BUCKETS: ${{ needs.open.outputs.buckets }}
           ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
           AWS_REGION: ${{ vars.AWS_REGION }}
         run: bash .github/scripts/upload-records.sh
