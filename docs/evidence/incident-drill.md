@@ -34,7 +34,7 @@ That is the fault we planted. First run: 13 turns, 0.11 USD. Second run: 9 turns
 |---|---|---|
 | The agent was told to read its evidence, but not the file names, and it cannot list folders | The tests covered the rules around the agent, not a full run | The prompt names every file |
 | The incident record could not be stored: the job asked for a role it may not use | Only a run on GitHub shows this | The job gets the bucket name from an earlier job |
-| GitHub had never started a scheduled workflow in this repository | Runs by hand and by push worked, so nothing looked broken | See [known gaps](../known-gaps.md) |
+| GitHub had never started a scheduled workflow in this repository | Runs by hand and by push worked, so nothing looked broken | A timer inside GitHub stands in, see [known gaps](../known-gaps.md) |
 
 ## What it shows
 

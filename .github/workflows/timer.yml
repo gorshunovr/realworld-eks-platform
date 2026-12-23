@@ -1,0 +1,33 @@
+name: Timer
+
+# GitHub has never started a scheduled workflow in this repository, probably because it is a
+# fork. This stands in: the job waits on the environment "timer" (a 10-minute wait timer, no
+# machine runs meanwhile), then starts the incident check, the uptime check and the next wait.
+# Start it once by hand. It ends when the repository variable TIMER is not "true".
+# If the real schedules start to work, delete this file: the checks tolerate running twice.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency: # never two chains
+  group: timer
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    if: github.ref == 'refs/heads/main' && vars.TIMER == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: timer
+    permissions:
+      actions: write # start workflows, nothing else
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          # The next wait first: a failure below must not end the chain.
+          gh workflow run timer.yml --repo "$REPO" --ref main
+          gh workflow run incidents.yml --repo "$REPO" --ref main
+          gh workflow run uptime.yml --repo "$REPO" --ref main
