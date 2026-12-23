@@ -1,0 +1,6 @@
+{
+  "mode": "warn",
+  "allowedRegressionPercent": 25,
+  "allowedErrorRateIncrease": 0.01,
+  "baseline": null
+}
