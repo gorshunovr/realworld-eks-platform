@@ -54,7 +54,7 @@ A label is an order only when **the owner** adds it, on an issue **the owner** o
 | Status | Meaning |
 |---|---|
 | *Todo* | It waits for you, or for the agent to start |
-| *In progress* | An agent or workflow is on it. For the staging issue: staging exists |
+| *In progress* | An agent or workflow is on it. For the staging issue and the reminder about production: that environment is running |
 | *In review* | The change is on staging, or a plan is ready to read |
 | *Done* | Live, restored, resolved or stopped; the issue is closed |
 

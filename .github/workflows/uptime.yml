@@ -73,12 +73,12 @@ jobs:
             // timer.yml starts this every 10 minutes: at most one reminder in 7 days, also if it was closed.
             const {data} = await github.rest.issues.listForRepo({...context.repo, state: 'all', creator: 'github-actions[bot]', sort: 'updated', per_page: 100});
             const issue = data.find(i => i.title === title);
-            const todo = n => github.request('PATCH /repos/{owner}/{repo}/issues/{n}', {...context.repo, n, status: 'Todo'}).catch(e => core.warning(e.message));
-            if (issue?.state === 'open' && issue.status && issue.status.name !== 'Todo') await todo(issue.number);
+            const running = n => github.request('PATCH /repos/{owner}/{repo}/issues/{n}', {...context.repo, n, status: 'In progress'}).catch(e => core.warning(e.message));
+            if (issue?.state === 'open' && issue.status && issue.status.name !== 'In progress') await running(issue.number);
             if (issue && Date.now() - Date.parse(issue.updated_at) < 7 * 86400e3) return;
             if (issue?.state === 'open') {
               await github.rest.issues.createComment({...context.repo, issue_number: issue.number, body});
             } else {
               const {data: made} = await github.rest.issues.create({...context.repo, title, body});
-              await todo(made.number);
+              await running(made.number);
             }
