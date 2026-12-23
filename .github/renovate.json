@@ -1,0 +1,36 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests", "docker:pinDigests"],
+  "timezone": "Etc/UTC",
+  "schedule": ["before 6am on monday"],
+  "prConcurrentLimit": 5,
+  "enabledManagers": ["gomod", "npm", "dockerfile", "docker-compose", "github-actions", "terraform", "custom.regex"],
+  "postUpdateOptions": ["gomodTidy"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^gitops/platform/values\\.yaml$/"],
+      "matchStrings": ["chart: \\{repo: (?<registryUrl>https://[^,]+), name: (?<depName>[^,]+), version: (?<currentValue>[^}]+)\\}"],
+      "datasourceTemplate": "helm"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^gitops/platform/values\\.yaml$/"],
+      "matchStrings": ["chart: \\{repo: (?<registry>public\\.ecr\\.aws/[^,]+), name: (?<chart>[^,]+), version: (?<currentValue>[^}]+)\\}"],
+      "datasourceTemplate": "docker",
+      "depNameTemplate": "{{{registry}}}/{{{chart}}}"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "One weekly pull request for everything that is not a major version",
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "groupName": "weekly updates"
+    },
+    {
+      "description": "Charts change what runs in the cluster, so they get their own pull request",
+      "matchFileNames": ["gitops/platform/values.yaml"],
+      "groupName": "helm charts"
+    }
+  ]
+}

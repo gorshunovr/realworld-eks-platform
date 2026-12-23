@@ -36,14 +36,14 @@ func nullableStringPtr(value *string) *string {
 }
 
 // Put your response logic including wrap the userModel here.
-func (self *ProfileSerializer) Response() ProfileResponse {
-	myUserModel := self.C.MustGet("my_user_model").(UserModel)
+func (s *ProfileSerializer) Response() ProfileResponse {
+	myUserModel := s.C.MustGet("my_user_model").(UserModel)
 	profile := ProfileResponse{
-		ID:        self.ID,
-		Username:  self.Username,
-		Bio:       nullableString(self.Bio),
-		Image:     nullableStringPtr(self.Image),
-		Following: myUserModel.isFollowing(self.UserModel),
+		ID:        s.ID,
+		Username:  s.Username,
+		Bio:       nullableString(s.Bio),
+		Image:     nullableStringPtr(s.Image),
+		Following: myUserModel.isFollowing(s.UserModel),
 	}
 	return profile
 }
@@ -60,8 +60,8 @@ type UserResponse struct {
 	Token    string  `json:"token"`
 }
 
-func (self *UserSerializer) Response() UserResponse {
-	myUserModel := self.c.MustGet("my_user_model").(UserModel)
+func (s *UserSerializer) Response() UserResponse {
+	myUserModel := s.c.MustGet("my_user_model").(UserModel)
 	user := UserResponse{
 		Username: myUserModel.Username,
 		Email:    myUserModel.Email,

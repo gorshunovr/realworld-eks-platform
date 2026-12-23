@@ -21,19 +21,19 @@ type UserModelValidator struct {
 }
 
 // You can put your general binding logic here such as setting password.
-func (self *UserModelValidator) Bind(c *gin.Context) error {
-	err := common.Bind(c, self)
+func (v *UserModelValidator) Bind(c *gin.Context) error {
+	err := common.Bind(c, v)
 	if err != nil {
 		return err
 	}
-	self.userModel.Username = self.User.Username
-	self.userModel.Email = self.User.Email
-	self.userModel.Bio = self.User.Bio
-	if err := self.userModel.setPassword(self.User.Password); err != nil {
+	v.userModel.Username = v.User.Username
+	v.userModel.Email = v.User.Email
+	v.userModel.Bio = v.User.Bio
+	if err := v.userModel.setPassword(v.User.Password); err != nil {
 		return err
 	}
-	if self.User.Image != "" {
-		self.userModel.Image = &self.User.Image
+	if v.User.Image != "" {
+		v.userModel.Image = &v.User.Image
 	}
 	return nil
 }
@@ -63,29 +63,29 @@ func NewUserUpdateValidator() UserUpdateValidator {
 	return UserUpdateValidator{}
 }
 
-func (self *UserUpdateValidator) Bind(c *gin.Context) error {
-	return common.Bind(c, self)
+func (v *UserUpdateValidator) Bind(c *gin.Context) error {
+	return common.Bind(c, v)
 }
 
 // invalidFields lists request fields whose JSON value had the wrong type.
 // The binding tags cannot see this case: the valuer collapses it to the zero
 // value, which reads as blank (identity fields) or is accepted outright
 // (tag-free bio/image).
-func (self *UserUpdateValidator) invalidFields() []string {
+func (v *UserUpdateValidator) invalidFields() []string {
 	fields := []string{}
-	if self.User.Username.IsInvalid() {
+	if v.User.Username.IsInvalid() {
 		fields = append(fields, "username")
 	}
-	if self.User.Email.IsInvalid() {
+	if v.User.Email.IsInvalid() {
 		fields = append(fields, "email")
 	}
-	if self.User.Password.IsInvalid() {
+	if v.User.Password.IsInvalid() {
 		fields = append(fields, "password")
 	}
-	if self.User.Bio.IsInvalid() {
+	if v.User.Bio.IsInvalid() {
 		fields = append(fields, "bio")
 	}
-	if self.User.Image.IsInvalid() {
+	if v.User.Image.IsInvalid() {
 		fields = append(fields, "image")
 	}
 	return fields
@@ -99,13 +99,13 @@ type LoginValidator struct {
 	userModel UserModel `json:"-"`
 }
 
-func (self *LoginValidator) Bind(c *gin.Context) error {
-	err := common.Bind(c, self)
+func (v *LoginValidator) Bind(c *gin.Context) error {
+	err := common.Bind(c, v)
 	if err != nil {
 		return err
 	}
 
-	self.userModel.Email = self.User.Email
+	v.userModel.Email = v.User.Email
 	return nil
 }
 

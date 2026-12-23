@@ -16,7 +16,7 @@ Every agent codes against this file. Changing it needs the coordinator. If somet
 The company this was built for is never named in code, docs, tags or commits. Never commit account IDs, IP addresses or secrets.
 
 ## Versions
-EKS 1.36, arm64 only. Terraform 1.17, AWS provider 6.75, modules `vpc` 6.9 and `eks` 21.31. PostgreSQL 17, Valkey 8. Helm charts are pinned to an exact version; GitHub Actions are pinned to a commit SHA.
+EKS 1.36, amd64 only: the organization policy allows only `t2`, `t3` and `t3a` instances up to `medium`, which rules out Graviton. Terraform 1.17, AWS provider 6.75, modules `vpc` 6.9 and `eks` 21.31. PostgreSQL 17, Valkey 8. Helm charts are pinned to an exact version; GitHub Actions are pinned to a commit SHA.
 
 ## Terraform
 - State: bucket `rwp-tfstate-7k3q9d`, key `<env>/<layer>.tfstate`, S3 native locking.
@@ -35,6 +35,7 @@ EKS 1.36, arm64 only. Terraform 1.17, AWS provider 6.75, modules `vpc` 6.9 and `
 | `monitoring/loki` | `loki` | bucket `rwp-<env>-loki-<suffix>` |
 | `monitoring/grafana` | `grafana` | read CloudWatch |
 | `app/db-backup` | `db-backup` | write bucket `rwp-<env>-backup-<suffix>` |
+| `kyverno/kyverno-admission-controller` | `kyverno` | pull from ECR `rwp/*`, to check image signatures |
 
 - Secrets are generated with ephemeral values and write-only arguments, so they never reach state:
 
@@ -46,11 +47,14 @@ EKS 1.36, arm64 only. Terraform 1.17, AWS provider 6.75, modules `vpc` 6.9 and `
 | `rwp/<env>/jwt` | `secret` |
 | `rwp/<env>/grafana` | `username`, `password` |
 
-- Sizes: staging has 1 NAT, 2 `t4g.large` nodes, single-AZ `db.t4g.micro`, 1 cache node. Prod has 3 NATs, 3 `t4g.large` nodes, Multi-AZ `db.t4g.small`, 2 cache nodes. Karpenter: arm64, Spot first, at most 16 vCPU.
+- Sizes: staging has 1 NAT, 3 `t3a.medium` nodes, single-AZ `db.t4g.micro`, 1 cache node. Prod has 3 NATs, 4 `t3a.medium` nodes, Multi-AZ `db.t4g.small`, 2 cache nodes. Karpenter: `t3a.medium` or `t3.medium`, Spot first, at most 16 vCPU.
+- `cluster` creates one DNS-validated ACM certificate for `<host>` and `grafana.<host>`; the load balancer controller finds it by host name.
+- Discovery tags: public subnets `kubernetes.io/role/elb=1`; private subnets and only the node security group `karpenter.sh/discovery=rwp-<env>`. The Karpenter node role has an EKS access entry.
+- EKS add-ons: VPC CNI with network policy enabled, CoreDNS, kube-proxy, Pod Identity agent, EBS CSI, metrics-server.
 - The EKS API is limited to `operator_cidrs`, passed in at run time and never committed.
 
 ## Terraform to GitOps
-The `argocd` layer installs ArgoCD, one root app, and the in-cluster ArgoCD cluster secret. That secret has the label `environment` and the annotations `region`, `account_id`, `vpc_id`, `cluster_name`, `domain`, `host`, `loki_bucket`, `backup_bucket`, `karpenter_node_role`, `karpenter_queue`. ApplicationSets read these; nothing else crosses the line.
+The `argocd` layer installs ArgoCD in namespace `argocd`, one root app that syncs `gitops/bootstrap` automatically, and the in-cluster ArgoCD cluster secret. That secret has the label `environment` and the annotations `region`, `account_id`, `vpc_id`, `cluster_name`, `domain`, `host`, `loki_bucket`, `backup_bucket`, `karpenter_node_role`, `karpenter_queue`, `db_master_secret_arn` (the secret RDS manages; External Secrets can't follow a reference stored inside another secret). ApplicationSets read these; nothing else crosses the line.
 
 ## App
 | Item | Value |
@@ -61,13 +65,13 @@ The `argocd` layer installs ArgoCD, one root app, and the in-cluster ArgoCD clus
 | Metrics | port 9090 `/metrics`: `http_requests_total{method,route,status}`, `http_request_duration_seconds`, `cache_requests_total{result}`, Go and DB pool defaults |
 | Logs | JSON on stdout: `time`, `level`, `msg`, `request_id` (from `X-Amzn-Trace-Id`), `route`, `status`, `duration_ms`; no bodies or tokens |
 | Settings | `PORT`, `METRICS_PORT`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_SSLMODE`, `VALKEY_ADDR`, `VALKEY_PASSWORD`, `VALKEY_TLS`, `JWT_SECRET` (startup fails if it is missing) |
-| Commands | `api serve`, `api migrate` (idempotent; runs before each sync and creates the app's database user from `APP_DB_USER` and `APP_DB_PASSWORD`) |
-| Containers | non-root, read-only root filesystem, no shell in the API image |
+| Commands | `api serve`, `api migrate` (idempotent; runs before each sync and creates the app's database user from `APP_DB_USER` and `APP_DB_PASSWORD`, with read access to all tables and sequences, which the backup needs) |
+| Containers | non-root, read-only root filesystem, no shell in the API image; the entrypoint is `api`; UID 65532 for the API, 101 for the frontend; only `/tmp` is writable |
 | Images | ECR `rwp/api`, `rwp/frontend`; tag is the git SHA; deployed by digest |
 
 ## Delivery
 - The digest lives in `gitops/apps/<app>/envs/<env>.yaml` under `image.digest`. CI writes staging with a deploy key; prod changes only through a promotion pull request.
-- Repository variables: `AWS_REGION`, `ECR_REGISTRY`, `ROLE_PUSH`, `ROLE_PLAN`, `ROLE_APPLY`, `STAGING_UP`. GitHub environments: `infra-staging`, `infra-prod`, `release`, `agent`.
+- Repository variables: `AWS_REGION`, `ECR_REGISTRY`, `ROLE_PUSH`, `ROLE_PLAN`, `ROLE_APPLY`, `DOMAIN`, `STAGING_UP`, `PROD_UP`. Repository secret: `AWS_ACCOUNT_ID`, which only hides the account ID in logs. GitHub environments: `infra-staging`, `infra-prod`, `release`, `agent`.
 - Required checks: `app`, `frontend`, `terraform`, `gitops`, `security`.
 
 ## App guide

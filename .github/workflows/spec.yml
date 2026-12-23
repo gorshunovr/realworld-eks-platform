@@ -1,0 +1,36 @@
+name: Spec
+
+# Weekly canary, never blocks a pull request: runs the API spec of the latest
+# upstream commit and fails if the pin in scripts/run-spec-tests.sh is behind.
+# Fix: bump SPECS_REF_DEFAULT and SPECS_SHA256_DEFAULT there.
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  upstream:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Hurl against upstream HEAD
+        env:
+          SPECS_REF: main
+        run: |
+          .github/scripts/install-tools.sh hurl
+          export PATH="$HOME/.local/rwp-tools:$PATH"
+          docker compose up -d --build
+          bash scripts/run-spec-tests.sh hurl
+      - name: Is the pin current?
+        if: success() || failure()
+        run: |
+          pinned=$(sed -n 's/^SPECS_REF_DEFAULT="\([0-9a-f]*\)"/\1/p' scripts/run-spec-tests.sh)
+          latest=$(git ls-remote https://github.com/realworld-apps/realworld.git HEAD | cut -f1)
+          [ "$pinned" = "$latest" ] || { echo "::error::spec pin $pinned is behind upstream $latest"; exit 1; }

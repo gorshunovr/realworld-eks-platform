@@ -1,0 +1,15 @@
+.git
+.claude
+.github
+.env*
+agents
+data
+docs
+frontend
+gitops
+infra
+scripts
+tests
+tmp
+**/*_test.go
+**/*.db

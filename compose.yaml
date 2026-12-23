@@ -1,0 +1,76 @@
+# Local and CI use only; the passwords below are not secrets.
+# The app is on http://localhost:8080 (frontend, with /api proxied to the API).
+x-api: &api
+  image: localhost/rwp/api:local
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  postgres:
+    image: docker.io/library/postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    environment:
+      POSTGRES_PASSWORD: local-superuser
+    volumes:
+      - ./scripts/compose-db-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      # TCP, so the temporary server that runs the init script does not count.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "dbmaster", "-d", "conduit"]
+      interval: 2s
+      retries: 30
+
+  valkey:
+    image: docker.io/valkey/valkey:8-alpine@sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1
+    command: ["valkey-server", "--save", "", "--requirepass", "local-valkey"]
+
+  migrate:
+    <<: *api
+    # Uses the image the api service builds.
+    pull_policy: never
+    command: ["migrate"]
+    environment:
+      DB_HOST: postgres
+      DB_NAME: conduit
+      DB_SSLMODE: disable
+      DB_USER: dbmaster
+      DB_PASSWORD: local-master
+      APP_DB_USER: conduit_app
+      APP_DB_PASSWORD: local-app
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  api:
+    <<: *api
+    build:
+      context: .
+      args: {VERSION: "${VERSION:-dev}"}
+    environment:
+      DB_HOST: postgres
+      DB_NAME: conduit
+      DB_SSLMODE: disable
+      DB_USER: conduit_app
+      DB_PASSWORD: local-app
+      VALKEY_ADDR: valkey:6379
+      VALKEY_PASSWORD: local-valkey
+      JWT_SECRET: local-only-jwt-secret
+    ports:
+      - "127.0.0.1:9090:9090"
+    stop_grace_period: 30s
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      valkey: {condition: service_started}
+
+  frontend:
+    image: localhost/rwp/frontend:local
+    build:
+      context: ./frontend
+      args: {VERSION: "${VERSION:-dev}"}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ./frontend/compose:/etc/nginx/api-proxy:ro
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on: [api]

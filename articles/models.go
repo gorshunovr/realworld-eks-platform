@@ -162,16 +162,16 @@ func FindOneComment(condition *CommentModel) (CommentModel, error) {
 	return model, err
 }
 
-func (self *ArticleModel) getComments() error {
+func (article *ArticleModel) getComments() error {
 	db := common.GetDB()
-	err := db.Preload("Author.UserModel").Model(self).Association("Comments").Find(&self.Comments)
+	err := db.Preload("Author.UserModel").Model(article).Order("created_at, id").Association("Comments").Find(&article.Comments)
 	return err
 }
 
 func getAllTags() ([]TagModel, error) {
 	db := common.GetDB()
 	var models []TagModel
-	err := db.Find(&models).Error
+	err := db.Order("id").Find(&models).Error
 	return models, err
 }
 
@@ -243,13 +243,13 @@ func FindManyArticle(tag, author, limit, offset, favorited string) ([]ArticleMod
 	}
 	err := fetchQuery.
 		Preload("Author.UserModel").Preload("Tags").
-		Order("article_models.created_at DESC").
+		Order("article_models.created_at DESC, article_models.id DESC").
 		Offset(offset_int).Limit(limit_int).
 		Find(&models).Error
 	return models, int(count64), err
 }
 
-func (self *ArticleUserModel) GetArticleFeed(limit, offset string) ([]ArticleModel, int, error) {
+func (articleUser *ArticleUserModel) GetArticleFeed(limit, offset string) ([]ArticleModel, int, error) {
 	db := common.GetDB()
 	models := make([]ArticleModel, 0)
 	var count int
@@ -264,7 +264,7 @@ func (self *ArticleUserModel) GetArticleFeed(limit, offset string) ([]ArticleMod
 	}
 
 	tx := db.Begin()
-	followings := self.UserModel.GetFollowings()
+	followings := articleUser.UserModel.GetFollowings()
 
 	// Batch get ArticleUserModel IDs to avoid N+1 query
 	if len(followings) > 0 {
@@ -285,7 +285,7 @@ func (self *ArticleUserModel) GetArticleFeed(limit, offset string) ([]ArticleMod
 			var count64 int64
 			tx.Model(&ArticleModel{}).Where("author_id IN ?", authorIDs).Count(&count64)
 			count = int(count64)
-			tx.Preload("Author.UserModel").Preload("Tags").Where("author_id IN ?", authorIDs).Order("created_at desc").Offset(offset_int).Limit(limit_int).Find(&models)
+			tx.Preload("Author.UserModel").Preload("Tags").Where("author_id IN ?", authorIDs).Order("created_at desc, id desc").Offset(offset_int).Limit(limit_int).Find(&models)
 		}
 	}
 

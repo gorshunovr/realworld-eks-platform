@@ -39,8 +39,9 @@ func RandInt() int {
 	return int(randNum.Int64())
 }
 
-// Keep this config private, it should not expose to open source
-const JWTSecret = "A String Very Very Very Strong!!@##$!@#$" // #nosec G101
+// JWTSecret signs and verifies tokens. It is set from the JWT_SECRET
+// environment variable at startup.
+var JWTSecret string
 
 // A Util function to generate jwt_token which can be used in the request header
 func GenToken(id uint) string {

@@ -1,0 +1,77 @@
+{{- if eq .Values.part "policies" }}
+{{- $ecr := printf "%s.dkr.ecr.%s.amazonaws.com" (required "accountId" .Values.cluster.accountId) .Values.cluster.region }}
+# Both policies look at namespace app only, so a Kyverno outage cannot block the rest of the cluster.
+# Pod Security "restricted" is enforced by the namespace labels in apps/base.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: require-image-digest
+spec:
+  failurePolicy: Fail
+  validationActions: [Deny]
+  autogen:
+    podControllers:
+      controllers: []
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: app
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+  validations:
+    - expression: >-
+        object.spec.containers.all(c, c.image.contains("@sha256:"))
+        && object.spec.?initContainers.orValue([]).all(c, c.image.contains("@sha256:"))
+        && object.spec.?ephemeralContainers.orValue([]).all(c, c.image.contains("@sha256:"))
+      message: Images in namespace app must be referenced by digest.
+---
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: verify-image-signature
+spec:
+  failurePolicy: Fail
+  validationActions: [Deny]
+  webhookConfiguration:
+    timeoutSeconds: 30
+  evaluation:
+    background:
+      enabled: false # so only the admission controller needs ECR access
+  autogen:
+    podControllers:
+      controllers: []
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: app
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  matchImageReferences:
+    - glob: "{{ $ecr }}/rwp/*"
+  credentials:
+    providers: [amazon]
+  validationConfigurations:
+    mutateDigest: false
+    verifyDigest: true
+    required: true
+  attestors:
+    - name: cosign
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subject: https://github.com/gorshunovr/realworld-eks-platform/.github/workflows/build.yml@refs/heads/main
+        ctlog:
+          url: https://rekor.sigstore.dev
+  validations:
+    - expression: >-
+        images.containers.map(i, verifyImageSignatures(i, [attestors.cosign])).all(n, n > 0)
+        && images.initContainers.map(i, verifyImageSignatures(i, [attestors.cosign])).all(n, n > 0)
+      message: Image is not signed by the build workflow on main.
+{{- end }}

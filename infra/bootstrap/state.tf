@@ -1,4 +1,8 @@
 resource "aws_s3_bucket" "state" {
+  #checkov:skip=CKV_AWS_18:one administrator role uses it; CloudTrail belongs to the parent organization
+  #checkov:skip=CKV_AWS_144:the organization policy blocks other regions
+  #checkov:skip=CKV2_AWS_61:old state versions are tiny and are the recovery path, so they are kept
+  #checkov:skip=CKV2_AWS_62:nothing consumes bucket events
   bucket = var.state_bucket
   lifecycle {
     prevent_destroy = true

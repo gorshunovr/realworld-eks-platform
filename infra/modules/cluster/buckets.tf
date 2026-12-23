@@ -1,0 +1,106 @@
+locals {
+  buckets = {
+    loki   = { expire_days = var.log_retention_days }
+    backup = { expire_days = var.backup_retention_days }
+  }
+}
+
+resource "random_id" "bucket" {
+  for_each    = local.buckets
+  byte_length = 4
+}
+
+resource "aws_s3_bucket" "this" {
+  #checkov:skip=CKV_AWS_18:No access-log bucket; object access is limited to one pod role
+  #checkov:skip=CKV_AWS_144:One region only; the organization policy blocks the others
+  #checkov:skip=CKV2_AWS_62:Nothing consumes bucket events
+  for_each      = local.buckets
+  bucket        = "${local.name}-${each.key}-${random_id.bucket[each.key].hex}"
+  force_destroy = var.force_destroy_buckets
+}
+
+resource "aws_s3_bucket_versioning" "this" {
+  for_each = local.buckets
+  bucket   = aws_s3_bucket.this[each.key].id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+# AWS-managed KMS key, like the state bucket: the pods need no key permissions.
+resource "aws_s3_bucket_server_side_encryption_configuration" "this" {
+  for_each = local.buckets
+  bucket   = aws_s3_bucket.this[each.key].id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "aws:kms"
+    }
+    bucket_key_enabled = true
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "this" {
+  for_each                = local.buckets
+  bucket                  = aws_s3_bucket.this[each.key].id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+data "aws_iam_policy_document" "bucket" {
+  for_each = local.buckets
+  statement {
+    sid       = "DenyPlaintext"
+    effect    = "Deny"
+    actions   = ["s3:*"]
+    resources = [aws_s3_bucket.this[each.key].arn, "${aws_s3_bucket.this[each.key].arn}/*"]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+  # Pull requests can use this role. It may read settings, never dumps or logs.
+  statement {
+    sid       = "DenyDataToCiPlan"
+    effect    = "Deny"
+    actions   = ["s3:GetObject*"]
+    resources = ["${aws_s3_bucket.this[each.key].arn}/*"]
+    principals {
+      type        = "AWS"
+      identifiers = ["${local.iam_arn}:role/rwp-ci-plan"]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "this" {
+  for_each   = local.buckets
+  bucket     = aws_s3_bucket.this[each.key].id
+  policy     = data.aws_iam_policy_document.bucket[each.key].json
+  depends_on = [aws_s3_bucket_public_access_block.this]
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "this" {
+  for_each = local.buckets
+  bucket   = aws_s3_bucket.this[each.key].id
+  rule {
+    id     = "expire"
+    status = "Enabled"
+    filter {}
+    expiration {
+      days = each.value.expire_days
+    }
+    noncurrent_version_expiration {
+      noncurrent_days = 7
+    }
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+  depends_on = [aws_s3_bucket_versioning.this]
+}

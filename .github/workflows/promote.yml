@@ -1,0 +1,89 @@
+name: Promote to prod
+
+# Opens a pull request that copies the verified staging digests to prod.
+# A pull request opened with GITHUB_TOKEN starts no workflows, so after opening
+# it we push an empty commit with the deploy key: that runs the required checks.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: promote
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: read
+      statuses: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked]
+        with:
+          fetch-depth: 0
+          ssh-key: ${{ secrets.DEPLOY_KEY }}
+      - name: Find the staging deployment
+        id: find
+        run: |
+          commit=$(git log -1 --format=%H -- gitops/apps/api/envs/staging.yaml gitops/apps/frontend/envs/staging.yaml)
+          echo "commit=$commit" >>"$GITHUB_OUTPUT"
+      - name: Require staging-verified
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          COMMIT: ${{ steps.find.outputs.commit }}
+        with:
+          script: |
+            const {data} = await github.rest.repos.listCommitStatusesForRef({...context.repo, ref: process.env.COMMIT, per_page: 100});
+            const latest = data.find(s => s.context === 'staging-verified'); // newest first
+            if (latest?.state !== 'success' || latest.creator.login !== 'github-actions[bot]') {
+              core.setFailed(`refusing: ${process.env.COMMIT} has no successful staging-verified status`);
+            }
+      - name: Push the promotion branch
+        id: branch
+        env:
+          COMMIT: ${{ steps.find.outputs.commit }}
+        run: |
+          .github/scripts/install-tools.sh yq
+          export PATH="$HOME/.local/rwp-tools:$PATH"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          branch=promote/${COMMIT::12}
+          git switch -c "$branch"
+          for app in api frontend; do
+            D=$(yq '.image.digest' "gitops/apps/$app/envs/staging.yaml") \
+              yq -i '.image.digest = strenv(D)' "gitops/apps/$app/envs/prod.yaml"
+          done
+          if git diff --quiet; then
+            echo "prod already has the staging digests" >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git commit -q -am "deploy(prod): promote staging digests from ${COMMIT::12}"
+          git push -q --force origin "$branch"
+          echo "name=$branch" >>"$GITHUB_OUTPUT"
+      - name: Open the pull request
+        if: steps.branch.outputs.name != ''
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          BRANCH: ${{ steps.branch.outputs.name }}
+          COMMIT: ${{ steps.find.outputs.commit }}
+        with:
+          script: |
+            const head = process.env.BRANCH;
+            const {data: open} = await github.rest.pulls.list({...context.repo, head: `${context.repo.owner}:${head}`, state: 'open'});
+            const pr = open[0] ?? (await github.rest.pulls.create({
+              ...context.repo, head, base: 'main', title: `Promote to prod (${process.env.COMMIT.slice(0, 12)})`,
+              body: `Copies the image digests verified on staging (status \`staging-verified\` on ${process.env.COMMIT}) to prod.`,
+            })).data;
+            await core.summary.addRaw(pr.html_url).write();
+      - name: Start the required checks
+        if: steps.branch.outputs.name != ''
+        env:
+          BRANCH: ${{ steps.branch.outputs.name }}
+        run: |
+          git commit -q --allow-empty -m "ci: run the required checks"
+          git push -q origin "$BRANCH"

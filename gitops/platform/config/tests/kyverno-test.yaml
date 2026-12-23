@@ -1,0 +1,10 @@
+# validate.sh renders policy.yaml next to this file first.
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata: {name: require-image-digest}
+policies: [policy.yaml]
+resources: [pods.yaml]
+variables: values.yaml
+results:
+  - {policy: require-image-digest, isValidatingPolicy: true, kind: Pod, resources: [by-digest], result: pass}
+  - {policy: require-image-digest, isValidatingPolicy: true, kind: Pod, resources: [by-tag, init-by-tag], result: fail}

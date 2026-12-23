@@ -1,19 +1,22 @@
+version: "2"
 linters:
-  disable-all: true
+  default: none
   enable:
     - staticcheck
     - unused
     - misspell
-
-linters-settings:
-  misspell:
-    locale: US
-
+  settings:
+    misspell:
+      locale: US
+  exclusions:
+    # The defaults golangci-lint v1 applied.
+    presets:
+      - comments
+      - common-false-positives
+      - legacy
+      - std-error-handling
 issues:
-  exclude-use-default: true
   max-issues-per-linter: 50
   max-same-issues: 10
-  
 run:
   timeout: 5m
-  go: '1.22'

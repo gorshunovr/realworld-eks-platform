@@ -1,0 +1,18 @@
+cluster: {}
+serviceMonitors: false
+image:
+  digest: "" # set in envs/<env>.yaml
+runAsUser: 65532
+resources:
+  requests: {cpu: 100m, memory: 128Mi}
+  limits: {cpu: 500m, memory: 256Mi}
+autoscaling: {min: 2, max: 6, cpu: 70}
+analysis:
+  enabled: false # needs Prometheus
+  prometheusAddress: http://prometheus-operated.monitoring.svc:9090
+  maxErrorRate: 0.01
+  maxP95Seconds: 0.5
+backup:
+  schedule: "17 2 * * *"
+  postgresImage: docker.io/library/postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+  awsImage: docker.io/amazon/aws-cli:2.44.7@sha256:fb403a66a6ff9d8b166a20c18e6904b04aa25fcf8f27ce748752dcffece394f7

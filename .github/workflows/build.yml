@@ -1,0 +1,144 @@
+name: Build
+
+# This file's path is the signing identity: Kyverno only admits images signed by
+# .github/workflows/build.yml on main (gitops/platform/config/templates/policies.yaml).
+# Both images are built every time, so staging always runs one commit and
+# /api/version and /version.json can both be checked against it.
+on:
+  push:
+    branches: [main]
+    # Never add gitops/: the digest commit below must not start another build.
+    paths:
+      - "*.go"
+      - go.mod
+      - go.sum
+      - articles/**
+      - cache/**
+      - common/**
+      - users/**
+      - Dockerfile
+      - .dockerignore
+      - frontend/**
+      - .github/workflows/build.yml
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+jobs:
+  images:
+    # No environment here: it would change the OIDC subject the push role trusts.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      # GitHub hides secrets in logs, also inside the variables that contain them.
+      ACCOUNT_MASK: ${{ secrets.AWS_ACCOUNT_ID }}
+    outputs:
+      api: ${{ steps.publish.outputs.api }}
+      frontend: ${{ steps.publish.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: .github/scripts/install-tools.sh trivy cosign
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.ROLE_PUSH }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+      - uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+        with:
+          mask-password: true
+      - name: Build, scan, push, sign
+        id: publish
+        env:
+          REGISTRY: ${{ vars.ECR_REGISTRY }}
+          IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/build.yml@refs/heads/main
+          ISSUER: https://token.actions.githubusercontent.com
+        run: |
+          for app in api frontend; do
+            context=.
+            [ "$app" = api ] || context=frontend
+            repo=$REGISTRY/rwp/$app
+            # Tags are immutable, so a rerun reuses the image already pushed for this commit.
+            if digest=$(aws ecr describe-images --repository-name "rwp/$app" --image-ids "imageTag=$GITHUB_SHA" \
+              --query 'imageDetails[0].imageDigest' --output text 2>/dev/null); then
+              image=$repo@$digest
+              docker pull -q "$image"
+              pushed=true
+            else
+              image=$repo:$GITHUB_SHA
+              docker build --provenance=false --build-arg "VERSION=$GITHUB_SHA" -t "$image" "$context"
+              pushed=false
+            fi
+
+            trivy image --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 --no-progress "$image"
+            # The SBOM goes to the registry as an attestation, not to a public
+            # artifact: it names the registry, and so the account.
+            trivy image --format cyclonedx --no-progress --output "sbom-$app.json" "$image"
+
+            if [ "$pushed" = false ]; then
+              docker push -q "$image"
+              digest=$(aws ecr describe-images --repository-name "rwp/$app" --image-ids "imageTag=$GITHUB_SHA" \
+                --query 'imageDetails[0].imageDigest' --output text)
+            fi
+
+            # cosign v3 defaults: a Sigstore bundle stored as an OCI referrer, logged in Rekor.
+            cosign sign --yes "$repo@$digest"
+            cosign attest --yes --type cyclonedx --predicate "sbom-$app.json" "$repo@$digest"
+            cosign verify --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" \
+              "$repo@$digest" >/dev/null
+            echo "$app=$digest" >>"$GITHUB_OUTPUT"
+          done
+
+  staging:
+    needs: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions: {}
+    steps:
+      # Pushes with the deploy key (unlike GITHUB_TOKEN) start staging-verify.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked]
+        with:
+          ref: main
+          fetch-depth: 0
+          ssh-key: ${{ secrets.DEPLOY_KEY }}
+      - run: .github/scripts/install-tools.sh yq
+      - name: Commit the digests to staging
+        env:
+          API: ${{ needs.images.outputs.api }}
+          FRONTEND: ${{ needs.images.outputs.frontend }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          files=(gitops/apps/api/envs/staging.yaml gitops/apps/frontend/envs/staging.yaml)
+          for attempt in 1 2 3 4 5; do
+            git fetch -q origin main
+            git reset -q --hard origin/main
+            # A rerun of an old build must not replace a newer one.
+            current=$(git log -1 --format='%(trailers:key=Source,valueonly)' -- "${files[@]}" | head -1)
+            if [ -n "$current" ] && [ "$current" != "$GITHUB_SHA" ] &&
+              git merge-base --is-ancestor "$GITHUB_SHA" "$current"; then
+              echo "staging already runs a newer commit ($current)" >>"$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            D=$API yq -i '.image.digest = strenv(D)' "${files[0]}"
+            D=$FRONTEND yq -i '.image.digest = strenv(D)' "${files[1]}"
+            if git diff --quiet; then
+              echo "staging already has these digests"
+              exit 0
+            fi
+            git commit -q -m "deploy(staging): ${GITHUB_SHA::12}" -m "Source: $GITHUB_SHA" -- "${files[@]}"
+            git push -q origin HEAD:main && exit 0
+            sleep $((attempt * 5))
+          done
+          echo "::error::could not push the digest commit"
+          exit 1

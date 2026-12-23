@@ -1,0 +1,8 @@
+cluster: {}
+image:
+  digest: "" # set in envs/<env>.yaml
+replicas: 2
+runAsUser: 101
+resources:
+  requests: {cpu: 50m, memory: 64Mi}
+  limits: {cpu: 200m, memory: 128Mi}

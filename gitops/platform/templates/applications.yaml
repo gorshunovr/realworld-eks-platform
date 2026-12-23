@@ -1,0 +1,61 @@
+{{- range .Values.components }}
+{{- $values := .values | default "" }}
+{{- if .chart }}
+{{- $values = tpl $values $ }}
+{{- else }}
+{{- $values = printf "%s\n%s" (toYaml (dict "cluster" $.Values.cluster "serviceMonitors" $.Values.serviceMonitors)) $values }}
+{{- end }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ .name }}
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: {{ .wave | quote }}
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: {{ .project | default "platform" }}
+  source:
+    {{- if .chart }}
+    repoURL: {{ .chart.repo }}
+    chart: {{ .chart.name }}
+    targetRevision: {{ .chart.version }}
+    {{- else }}
+    repoURL: {{ $.Values.repoURL }}
+    targetRevision: {{ $.Values.revision }}
+    path: {{ .path }}
+    {{- end }}
+    helm:
+      releaseName: {{ .name }}
+      {{- if .envFile }}
+      valueFiles:
+        - envs/{{ required "cluster.env is required" $.Values.cluster.env }}.yaml
+      {{- end }}
+      values: |
+        {{- $values | nindent 8 }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ .namespace }}
+  {{- with .ignoreDifferences }}
+  ignoreDifferences:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: 10
+      refresh: true # retry with the newest commit, so a fix isn't ignored
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m
+    syncOptions:
+      - CreateNamespace={{ ne .namespace "app" }}
+      - ServerSideApply=true
+      - SkipDryRunOnMissingResource=true
+      - RespectIgnoreDifferences=true
+{{- end }}
