@@ -68,4 +68,4 @@ Renovate merges only its own pull requests (it is built into the app); `promote.
 
 ## k6 baseline
 
-`tests/perf/baseline.json` starts without numbers, so nothing is compared. Copy the values printed by the first good staging run into `baseline`, and change `mode` to `block` once the numbers are stable.
+`tests/perf/baseline.json` holds the values of a good staging run; each run prints new ones. With `mode` `warn` a regression is reported but blocks nothing. Results from GitHub's machines vary too much for `block` (`docs/known-gaps.md`).

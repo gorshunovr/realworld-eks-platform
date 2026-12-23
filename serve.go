@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -51,9 +50,6 @@ func newRouter(c *cache.Cache, ping func(context.Context) error, draining *atomi
 	})
 
 	r.Use(observe(), recovery(), func(g *gin.Context) {
-		if strings.HasPrefix(g.Request.URL.Path, "/api/articles") {
-			time.Sleep(700 * time.Millisecond) // canary drill, reverted right after
-		}
 		g.Request.Body = http.MaxBytesReader(g.Writer, g.Request.Body, maxBodyBytes)
 	})
 
