@@ -16,8 +16,9 @@ from gate_filter import BOT_ID  # noqa: E402
 
 HINTS = {  # by environment
     "infra-approval": "Read the list of changes in the run's summary first. Approving applies exactly that list.",
-    "infra-prod": "Before the list of changes exists, this lets Terraform make it, and applies only changes that "
-                  "the rules call safe. After `infra-approval`, it applies the list you approved.",
+    "infra-prod": "The first time, this lets Terraform make the list of changes, and applies only those that the "
+                  "rules call safe. The same list is already in the summary of the pull request's own Infra run "
+                  "(*Checks > Infra > Summary*). After `infra-approval`, this applies the list you approved.",
 }
 HINTS["infra-staging"] = HINTS["infra-prod"]
 

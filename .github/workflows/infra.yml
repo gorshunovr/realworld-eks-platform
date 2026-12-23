@@ -80,10 +80,17 @@ jobs:
             dir=infra/live/$ENVIRONMENT/$layer
             if terraform -chdir="$dir" init -input=false >"$RUNNER_TEMP/log" 2>&1 &&
               terraform -chdir="$dir" plan -input=false -no-color -lock=false -out="$RUNNER_TEMP/plan" >"$RUNNER_TEMP/log" 2>&1; then
-              terraform -chdir="$dir" show -json "$RUNNER_TEMP/plan" | jq -r --arg layer "$layer" '
-                [.resource_changes[]? | .change.actions | join("+") | select(. != "no-op" and . != "read")]
-                | group_by(.) | map("\(length) \(.[0])") | join(", ")
-                | "- \($layer): " + (if . == "" then "no changes" else . end)' >>"$GITHUB_STEP_SUMMARY"
+              # Action, type and address of each change, as in the list to approve after the merge.
+              code=0
+              terraform -chdir="$dir" show -json "$RUNNER_TEMP/plan" |
+                python3 -I -B .github/scripts/infra_classify.py >"$RUNNER_TEMP/changes" || code=$?
+              [[ $code == 0 || $code == 10 ]] || failed=1
+              {
+                echo "#### $layer"
+                echo '```'
+                .github/scripts/redact.sh <"$RUNNER_TEMP/changes"
+                echo '```'
+              } | tee -a "$GITHUB_STEP_SUMMARY"
             else
               echo "- $layer: **failed**, see the job log" >>"$GITHUB_STEP_SUMMARY"
               grep -A8 'Error' "$RUNNER_TEMP/log" | head -40 | .github/scripts/redact.sh
