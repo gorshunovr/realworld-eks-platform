@@ -33,7 +33,7 @@ def incident(number=1, state="closed", env="staging", created="2026-03-01T01:00:
 def facts(**changed):
     base = {"differs": True, "manual": False, "soak_minutes": 60, "auto_promote": False, "dependencies_only": True,
             "verified": {"state": "success", "login": "github-actions[bot]", "at": "2026-03-01T10:00:00Z"},
-            "issues": [incident()], "rollback": None}
+            "issues": [incident()], "rollback": None, "forced": []}
     return {**base, **changed}
 
 
@@ -75,6 +75,32 @@ class DecideTest(unittest.TestCase):
     def test_the_owners_click_still_needs_verification(self):
         self.assertEqual(self.decision(manual=True, rollback="x", issues=[incident(state="open")]), "go")
         self.assertEqual(self.decision(manual=True, verified=None), "blocked")
+
+    def test_the_label_skips_the_soak_and_nothing_else(self):
+        fresh = {**facts()["verified"], "at": "2026-03-01T11:59:00Z"}
+        self.assertEqual(self.decision(verified=fresh), "blocked")
+        self.assertEqual(self.decision(verified=fresh, forced=[7], dependencies_only=False), "go")
+        self.assertEqual(self.decision(forced=[7], issues=[incident(state="open", env="prod")]), "go")
+        for changed in ({"verified": None}, {"verified": {**fresh, "state": "failure"}}, {"rollback": "x"},
+                        {"issues": [incident(state="open")]},
+                        {"issues": [incident(created="2026-03-01T10:30:00Z", closed="2026-03-01T10:40:00Z")]}):
+            self.assertEqual(self.decision(forced=[7], **changed), "blocked", changed)
+
+    def test_who_asked(self):
+        def event(actor, at="2026-03-01T10:00:00Z", name="promote:now", kind="labeled"):
+            return {"event": kind, "label": {"name": name}, "actor": actor and {"id": actor}, "created_at": at}
+        self.assertEqual(gate.asked_at([event(5)], 5), "2026-03-01T10:00:00Z")
+        for events in ([], [event(6)], [event(None)], [event(5, name="bug")], [event(5, kind="unlabeled")],
+                       [event(5), event(6, at="2026-03-01T11:00:00Z")]):
+            self.assertIsNone(gate.asked_at(events, 5), events)
+
+    def test_which_change(self):
+        def told(sha, user=gate.BOT_ID, at="2026-03-01T10:00:00Z"):
+            return {"body": f"<!-- rwp-code:merged {sha} -->\nMerged", "user": {"id": user}, "created_at": at}
+        tasks = [{"body": "incident: 7\nx", "comments": [told("b" * 40)]}, {"body": "incident: 71", "comments": [told("c" * 40)]}]
+        self.assertEqual(gate.merged_change(3, lambda n: [told(COMMIT)], tasks), COMMIT)
+        self.assertEqual(gate.merged_change(7, lambda n: [], tasks), "b" * 40)
+        self.assertIsNone(gate.merged_change(3, lambda n: [told(COMMIT, user=1)], tasks))
 
     def test_only_merges_of_the_renovate_app(self):
         def pull(user, sha=COMMIT, merged="2026-01-01T00:00:00Z"):

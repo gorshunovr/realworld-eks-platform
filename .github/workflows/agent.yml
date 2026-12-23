@@ -14,7 +14,7 @@ run-name: >-
 #   act      incidents: no model; validates one of rollback, restart, scale and commits it
 #   propose  agent:plan and agent:build: no model; comments or opens a pull request
 #   merge    merges the coding agent's own pull request once its checks pass, starts the build
-#   unlabel  removes an agent label that somebody other than the owner added
+#   unlabel  removes an agent label or promote:now that somebody other than the owner added
 #   finish   incidents: hands over a failed run, stores the incident record
 #   op-*     a database backup or restore the owner asked for: no model; op-start checks the
 #            request and commits it, op-watch reads the Job's report, op-end removes it
@@ -46,7 +46,8 @@ jobs:
   # Only people with write access can label at all. If it is not the owner, take the label off.
   unlabel:
     if: >-
-      github.event_name == 'issues' && startsWith(github.event.label.name, 'agent:') &&
+      github.event_name == 'issues' &&
+      (startsWith(github.event.label.name, 'agent:') || github.event.label.name == 'promote:now') &&
       github.event.sender.id != github.repository_owner_id
     runs-on: ubuntu-24.04
     timeout-minutes: 5

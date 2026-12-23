@@ -182,3 +182,17 @@ jobs:
               context: 'staging-verified', description: `source ${process.env.SOURCE.slice(0, 12)}`,
               target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
             });
+
+  # Ask at once instead of at the next tick; promote.yml decides.
+  promote:
+    needs: [gate, verify]
+    if: vars.AUTO_PROMOTE == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: gh workflow run promote.yml --repo "$REPO" --ref main -f automatic=true
