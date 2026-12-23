@@ -1,5 +1,1 @@
-# Written by agent.yml; emptied when the operation ends.
-id: "20261223144243-47"
-type: restore
-source: before-last-restore
-requested: 1798036963
+# No database operation is running. agent.yml writes here (docs/runbooks/backup.md).
