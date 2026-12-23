@@ -5,13 +5,12 @@
 | `ci.yml` | pull requests, `main` | required checks `app`, `frontend`, `terraform`, `gitops`, `security` |
 | `build.yml` | app changes on `main` | build, scan, push, sign, write the digests to staging |
 | `staging-verify.yml` | digest or staging chart version commit, and after staging is built | waits for ArgoCD, then Playwright and k6 against staging, status `staging-verified` |
-| `promote.yml` | every 10 minutes from `timer.yml`, hourly, manual | pull request copying verified digests and chart versions to prod; tells issues where their change is |
-| `incidents.yml` | every 10 minutes | alerts to issues; starts the on-call agent |
+| `promote.yml` | from `timer.yml` when something waits, manual | pull request copying verified digests and chart versions to prod; tells issues where their change is |
+| `incidents.yml` | every 10 minutes from `timer.yml` | alerts to issues; starts the on-call agent; issue while prod is down; weekly cost reminder |
 | `agent.yml` | from `incidents.yml`; your agent label or comment | the on-call and coding agents |
-| `staging.yml` | by hand, and from `timer.yml` | builds staging when a new version waits for its tests, removes it when nothing needs it |
+| `staging.yml` | by hand, and from `timer.yml` when something waits | builds staging when a new version waits for its tests, removes it when nothing needs it |
 | `infra.yml` | `infra/` pull requests, merges, manual | plan; apply `network`, `cluster`, `data`: safe plans alone, others after approval |
-| `uptime.yml` | every 15 minutes, weekly | issue while prod is down; cost reminder |
-| `timer.yml` | started once by hand, then every 10 minutes | starts `incidents.yml`, `uptime.yml`, the automatic `promote.yml` and `staging.yml` where GitHub's own schedules don't run, as in this fork |
+| `timer.yml` | started once by hand, then every 10 minutes | starts `incidents.yml` every time, and the automatic `promote.yml` and `staging.yml` only when `timer.py` finds something for them to do. It replaces GitHub's own schedules, which rarely run in this fork |
 | `spec.yml` | weekly | API spec against upstream HEAD |
 
 `build.yml` must keep its name and path: they are the signing identity Kyverno checks.

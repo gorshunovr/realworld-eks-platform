@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tells an issue where its change is, after the coding agent's pull request was merged.
 
-    progress.py     used by promote.yml at every run; env WHY: what promote_gate.py decided
+    progress.py     used by promote.yml, which timer.py starts while such an issue is open; env WHY: what promote_gate.py decided
 
 One comment per step, and the issue is closed when its change serves users:
     staging   staging runs a build that contains it
