@@ -61,6 +61,8 @@ spec:
   destinations:
     - server: https://kubernetes.default.svc
       namespace: app
+    - server: https://kubernetes.default.svc
+      namespace: monitoring # app-base also holds Grafana's Ingress
   clusterResourceWhitelist:
     - group: ""
       kind: Namespace
