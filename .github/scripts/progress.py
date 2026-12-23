@@ -69,7 +69,7 @@ def serving(host):
 
 
 def main():
-    from agent_cli import comment, pages, repo_api
+    from agent_cli import comment, pages, repo_api, set_status
     env, repo, now = os.environ, ".", datetime.datetime.now(datetime.timezone.utc)
     run = f"{env['GITHUB_SERVER_URL']}/{env['GITHUB_REPOSITORY']}"
     commit = promote_gate.git(repo, "log", "-1", "--format=%H", "--", *promote_gate.STAGING_FILES).strip()
@@ -101,6 +101,8 @@ def main():
                     f"Last decision about production: {env.get('WHY') or 'unknown'}. Look at [the runs]({run}/actions).",
         }[what]
         comment(number, f"<!-- rwp-progress:{what} {change} -->\n{text}")
+        if what in ("staging", "passed"):
+            set_status(number, "In review")
         if what == "live":
             repo_api("PATCH", f"/issues/{number}", {"state": "closed", "state_reason": "completed"})
         elif what in ("failed", "late"):
