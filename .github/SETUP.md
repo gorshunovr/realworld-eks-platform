@@ -8,13 +8,14 @@
 | `promote.yml` | hourly, manual | pull request copying verified digests and chart versions to prod |
 | `infra.yml` | `infra/` pull requests, merges, manual | plan; apply `network`, `cluster`, `data`: safe plans alone, others after approval |
 | `uptime.yml` | every 15 minutes, weekly | issue while prod is down; cost reminder |
+| `timer.yml` | started once by hand, then every 10 minutes | starts `incidents.yml` and `uptime.yml` where GitHub's own schedules don't run, as in this fork |
 | `spec.yml` | weekly | API spec against upstream HEAD |
 
 `build.yml` must keep its name and path: they are the signing identity Kyverno checks.
 
 ## Repository settings
 
-**Variables:** `AWS_REGION`, `ECR_REGISTRY`, `ROLE_PUSH`, `ROLE_PLAN`, `ROLE_APPLY`, `DOMAIN` (prod host; staging is `staging.` in front), `STAGING_UP`, `PROD_UP`, `AGENT_ENABLED` (`true` lets the agent run), `AGENT_ACT_ENVS` (where it may act alone, for example `staging prod`; elsewhere it only comments a plan), `RESTORE_ENVS` (where a restore you ask for may run, for example `staging`; empty = nowhere, `docs/runbooks/backup.md`).
+**Variables:** `AWS_REGION`, `ECR_REGISTRY`, `ROLE_PUSH`, `ROLE_PLAN`, `ROLE_APPLY`, `DOMAIN` (prod host; staging is `staging.` in front), `STAGING_UP`, `PROD_UP`, `AGENT_ENABLED` (`true` lets the agent run), `AGENT_ACT_ENVS` (where it may act alone, for example `staging prod`; elsewhere it only comments a plan), `TIMER` (`true` keeps `timer.yml` going), `RESTORE_ENVS` (where a restore you ask for may run, for example `staging`; empty = nowhere, `docs/runbooks/backup.md`).
 
 **Repository secret:** `AWS_ACCOUNT_ID`, only so that GitHub hides it in logs.
 
@@ -27,6 +28,7 @@
 | `infra-approval` | none | yourself |
 | `agent` | `ANTHROPIC_API_KEY` (on-call agent and plans) | none |
 | `coder` | `ANTHROPIC_API_KEY` (every run that can write code) | none |
+| `timer` | none; a wait timer of 10 minutes | none |
 
 ## Two agents
 
