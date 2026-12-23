@@ -7,10 +7,11 @@
 
 | Wave | Applications |
 |---|---|
+| -2 | monitoring CRDs |
 | -1 | cert-manager |
 | 0 | load balancer controller, External Secrets, Kyverno, Argo Rollouts, Karpenter, ExternalDNS |
 | 1 | Reloader, StorageClass, NodePool, secret store, image policies |
-| 2 | namespace `app`, network policies, Ingress |
+| 2 | namespace `app`, network policies, Ingress, monitoring |
 | 3 | `api`, `frontend` |
 
 **Ordering:** app-of-apps sync waves. ArgoCD has no built-in health check for `Application`, so `bootstrap/argocd.yaml` adds one to `argocd-cm`; without it a wave would not wait. Progressive syncs were not used: they need a controller feature flag and turn off automated sync. Waves order the first install; later commits sync each Application on its own, with retries.
@@ -33,8 +34,8 @@ A zero digest is a placeholder: `api` and `frontend` stay unhealthy until CI wri
 ## Add an environment
 Create it in Terraform with the cluster secret's label and annotations, then add `envs/<env>.yaml` to each app. ExternalDNS treats anything but `prod` as a subdomain of the zone.
 
-## Monitoring, later
-Add its Applications at wave 2, set `serviceMonitors: true` in `platform/values.yaml`, then `analysis.enabled: true` for `api` (check `analysis.prometheusAddress`).
+## Monitoring
+`platform/monitoring` holds the dashboards, alert rules, log shipping and the alert bridge; the charts are in `platform/values.yaml`. The bridge appears once the cluster secret has the annotation `incidents_bucket`. Every alert links to a page in `docs/runbooks`.
 
 ## Before destroying an environment
 Delete the root and `rwp-<env>` Applications and wait, so the ALB, DNS records and Karpenter nodes are removed while their controllers still run.

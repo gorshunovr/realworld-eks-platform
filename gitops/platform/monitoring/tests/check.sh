@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Rule syntax, rule unit tests, and every PromQL expression in the dashboards.
+# The alert bridge self-test, rule syntax, rule unit tests, and every PromQL expression in the dashboards.
 # Uses promtool, or runs it from the Prometheus image with docker or podman.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+python3 -I tests/bridge_test.py
 image=docker.io/prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
 
 tmp=$(mktemp -d)

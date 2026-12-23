@@ -1,0 +1,110 @@
+{{- if .Values.cluster.incidentsBucket }}
+# Alertmanager webhook -> one redacted evidence bundle per alert in a private bucket.
+# Write access to the bucket comes from Pod Identity. It holds no GitHub credentials.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: alert-bridge}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: alert-bridge}
+data:
+  bridge.py: |-
+{{ .Files.Get "files/bridge.py" | indent 4 }}
+  redact.py: |-
+{{ .Files.Get "files/redact.py" | indent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: alert-bridge-events}
+rules:
+  - {apiGroups: [""], resources: [events], verbs: [list]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: alert-bridge-events}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: alert-bridge-events}
+subjects: [{kind: ServiceAccount, name: alert-bridge, namespace: monitoring}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: alert-bridge-applications, namespace: argocd}
+rules:
+  - {apiGroups: [argoproj.io], resources: [applications], verbs: [list]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: alert-bridge-applications, namespace: argocd}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: alert-bridge-applications}
+subjects: [{kind: ServiceAccount, name: alert-bridge, namespace: monitoring}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alert-bridge
+  annotations:
+    reloader.stakater.com/auto: "true"
+spec:
+  replicas: 1 # it deduplicates in memory
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: alert-bridge}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: alert-bridge}
+    spec:
+      serviceAccountName: alert-bridge
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: bridge
+          image: docker.io/library/python:3.14-alpine@sha256:9d944bbbe74e157fd2489f44c5217fdf29c5edde90a11f1a99626570ae0ce193
+          command: [python3, -B, /app/bridge.py]
+          env:
+            - {name: BUCKET, value: {{ .Values.cluster.incidentsBucket | quote }}}
+            - {name: ENVIRONMENT, value: {{ .Values.cluster.env | quote }}}
+            - {name: AWS_REGION, value: {{ .Values.cluster.region | quote }}}
+            - {name: PROM_URL, value: "http://prometheus-operated.monitoring.svc:9090"}
+            - {name: LOKI_URL, value: "http://loki.monitoring.svc:3100"}
+          ports: [{name: http, containerPort: 8080}]
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 10
+          resources:
+            requests: {cpu: 5m, memory: 48Mi}
+            limits: {memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts: [{name: app, mountPath: /app, readOnly: true}]
+      volumes:
+        - name: app
+          configMap: {name: alert-bridge}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: alert-bridge}
+spec:
+  selector: {app.kubernetes.io/name: alert-bridge}
+  ports: [{name: http, port: 8080, targetPort: http}]
+---
+# Only Alertmanager may call it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: alert-bridge}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: alert-bridge}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: alertmanager}
+      ports: [{port: 8080}]
+{{- end }}
