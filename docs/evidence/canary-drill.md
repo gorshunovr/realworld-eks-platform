@@ -20,3 +20,17 @@ A release that works but is slow: every article request takes 0.7 s longer. It p
 
 - **A canary without traffic proves nothing.** The release before this one passed with empty measurements, because nobody was using staging. An empty result counts as a pass; otherwise nothing could be released at night. Staging therefore gets a load test after each release.
 - **The abort itself cost a few requests.** In the minute of the abort the load balancer answered 15 requests with 503, of about 4,900 during the drill: for a moment it still sent traffic to a group whose pods were gone. Argo Rollouts has a "ping-pong" mode meant to avoid this. It is listed in the [known gaps](../known-gaps.md).
+
+## Afterwards: repaired without a person
+
+The aborted release still left staging marked as degraded. Nobody touched anything from here on:
+
+| Time (UTC) | What happened |
+|---|---|
+| 07:05 | `ArgoCDAppDegraded` fires; evidence is stored |
+| 07:14 | The [timer](../../.github/workflows/timer.yml) starts the next incident check |
+| 07:15:20 | The incident is reopened with the new alert; the agent starts two seconds later |
+| 07:16:48 | The agent recognizes a failed canary, not the fault of the earlier incident, and chooses a rollback; a script checks and commits it |
+| 07:18 | Staging is healthy |
+
+13 minutes from alert to healthy, 9 of them waiting for the timer. The run took 9 turns and cost 0.41 USD.
