@@ -12,6 +12,36 @@ root=$(cd "$here/../.." && pwd)
 name=rwp-staging
 log=$RUNNER_TEMP/staging.log
 
+# Prod must be out of this role's reach, or nothing starts. Reads and dry runs only.
+refused() { # <what> <command>
+  local what=$1 answer
+  shift
+  if answer=$("$@" 2>&1 >/dev/null); then
+    echo "::error::this role can reach prod: $what"
+    exit 1
+  fi
+  grep -qE 'AccessDenied|UnauthorizedOperation|Forbidden|not authorized' <<<"$answer" || {
+    echo "::error::no clear refusal: $what"
+    "$here/redact.sh" <<<"$answer" | head -3
+    exit 1
+  }
+  echo "refused, as it must be: $what"
+}
+state=$(sed -nE 's/^ *bucket *= *"([^"]+)".*/\1/p' "$root/infra/live/prod/data/backend.tf")
+refused "Terraform state of prod" aws s3api get-object --bucket "$state" --key prod/data.tfstate "$RUNNER_TEMP/never"
+refused "the prod cluster" aws eks describe-cluster --name rwp-prod
+refused "the prod database" aws rds describe-db-instances --db-instance-identifier rwp-prod-db
+refused "the prod database password" aws secretsmanager describe-secret --secret-id rwp/prod/db-master
+refused "the image repositories" aws ecr describe-repositories
+prod_vpc=$(aws ec2 describe-vpcs --filters Name=tag:Name,Values=rwp-prod --query 'Vpcs[0].VpcId' --output text)
+if [ "$prod_vpc" != None ]; then
+  refused "the prod network" aws ec2 delete-vpc --vpc-id "$prod_vpc" --dry-run
+  for id in $(aws ec2 describe-instances --filters "Name=vpc-id,Values=$prod_vpc" Name=instance-state-name,Values=running \
+    --query 'Reservations[].Instances[].InstanceId' --output text); do
+    refused "a prod server" aws ec2 terminate-instances --instance-ids "$id" --dry-run
+  done
+fi
+
 ip=$(curl -fsS -m 10 https://checkip.amazonaws.com)
 [[ $ip =~ ^[0-9]+(\.[0-9]+){3}$ ]] || { echo "::error::no IPv4 address"; exit 1; }
 both=$(jq -c --arg ip "$ip/32" '. + [$ip] | unique' <<<"$OPERATOR_CIDRS")
