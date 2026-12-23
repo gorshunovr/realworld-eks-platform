@@ -7,6 +7,8 @@
   "enabledManagers": ["gomod", "npm", "dockerfile", "docker-compose", "github-actions", "terraform", "custom.regex"],
   "postUpdateOptions": ["gomodTidy"],
   "automerge": false,
+  "automergeStrategy": "squash",
+  "osvVulnerabilityAlerts": true,
   "minimumReleaseAge": "3 days",
   "customManagers": [
     {
@@ -27,13 +29,24 @@
     {
       "description": "One weekly pull request for everything that is not a major version; each major gets its own",
       "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
-      "groupName": "weekly updates"
+      "groupName": "tooling updates"
+    },
+    {
+      "description": "The application merges by itself: staging, its tests, the soak and the canary come after the merge. Never automatic: majors, Terraform, workflows and the agent's own version",
+      "matchManagers": ["gomod", "npm", "dockerfile"],
+      "matchFileNames": ["go.mod", "Dockerfile", "frontend/**"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "groupName": "weekly updates",
+      "automerge": true,
+      "prConcurrentLimit": 0
     },
     {
       "description": "Charts change what runs in the cluster, so they get their own pull request",
       "matchFileNames": ["gitops/platform/versions/staging.yaml"],
       "matchUpdateTypes": ["minor", "patch"],
-      "groupName": "helm charts"
+      "groupName": "helm charts",
+      "automerge": true,
+      "prConcurrentLimit": 0
     }
   ]
 }

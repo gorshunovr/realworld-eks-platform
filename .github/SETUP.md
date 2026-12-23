@@ -55,7 +55,7 @@ This is built but not switched on: `infra-staging` and `infra-prod` still have a
 
 ## Releases without a person
 
-Renovate pull request (all update types, majors one each, at least 3 days after the release) → required checks → you merge it (`automerge` is `false` in `.github/renovate.json`) → staging → `staging-verify.yml` → a soak of `PROMOTE_SOAK_MINUTES` (default 60) with no incident → `promote.yml` opens the promotion, which merges when its checks pass. Staging starts and stops for this by itself (`staging.yml`).
+Renovate pull request (all update types, majors one each, at least 3 days after the release) → required checks → merge → staging → `staging-verify.yml` → a soak of `PROMOTE_SOAK_MINUTES` (default 60) with no incident → `promote.yml` opens the promotion, which merges when its checks pass. Staging starts and stops for this by itself (`staging.yml`).
 
 Set up once:
 1. Install the [Renovate app](https://github.com/apps/renovate) for this repository only.
@@ -64,7 +64,11 @@ Set up once:
 4. Set the variable `ROLE_STAGING`: without staging nothing is verified, so nothing reaches prod.
 5. Set the variable `TIMER` to `true` and run **Actions → Timer** once.
 
-With automerge on, Renovate merges only its own pull requests; `promote.yml` merges only the pull request it opened itself.
+**Who merges** (`.github/renovate.json`): Renovate itself, once every check is green, for minor, patch and image digest updates of the application, and minor and patch updates of the Helm charts. You merge the rest: major versions, Terraform, GitHub Actions, local development images and the agent's Claude Code version. To pause it, set both `"automerge": true` to `false`.
+
+**Security fixes** don't wait for Monday or the 3 days: Renovate compares direct dependencies with osv.dev at each of its runs and opens one pull request per fix. The same rules decide who merges it. Indirect dependencies are covered by the scans in CI and in the build, not by this.
+
+Renovate merges only its own pull requests; `promote.yml` merges only the pull request it opened itself.
 
 **What goes to prod alone:** changes whose every commit is a merged pull request of the Renovate app (numeric id in `promote_gate.py`). Anything else waits for **Run workflow** on `promote.yml`, unless the repository variable `AUTO_PROMOTE` is `true`.
 
