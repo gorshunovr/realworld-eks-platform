@@ -48,6 +48,7 @@ spec:
           selfHeal: true
         retry:
           limit: 10
+          refresh: true # retry with the newest commit
           backoff:
             duration: 10s
             factor: 2

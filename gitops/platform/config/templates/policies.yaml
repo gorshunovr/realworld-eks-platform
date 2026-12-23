@@ -9,6 +9,9 @@ metadata:
 spec:
   failurePolicy: Fail
   validationActions: [Deny]
+  evaluation:
+    background:
+      enabled: false # reports would need watch rights on ephemeral containers; admission is what counts
   autogen:
     podControllers:
       controllers: []
