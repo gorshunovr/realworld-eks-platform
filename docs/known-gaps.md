@@ -19,6 +19,9 @@ What a real production service would need and this exercise leaves out on purpos
 - No web application firewall and no DNSSEC.
 - Staging and production share one DNS zone, so the DNS controller of one could change records of the other.
 
+- **The apply role is one role.** Automatic and approved applies use the same powerful role, and the approval is enforced by the workflow, not by AWS (`.github/SETUP.md`). Terraform providers and modules run with that role while planning.
+- **The list of safe changes is short.** Most real changes still wait for approval. A change is judged by type and a few fields, not by what it does to the running service.
+
 ## Application (inherited)
 - User names have no unique index in the database.
 - Some 422 answers show the text of a database error.

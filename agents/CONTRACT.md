@@ -75,7 +75,8 @@ The `argocd` layer installs ArgoCD in namespace `argocd`, one root app that sync
 
 ## Delivery
 - The digest lives in `gitops/apps/<app>/envs/<env>.yaml` under `image.digest`. CI writes staging with a deploy key; prod changes only through a promotion pull request.
-- Repository variables: `AWS_REGION`, `ECR_REGISTRY`, `ROLE_PUSH`, `ROLE_PLAN`, `ROLE_APPLY`, `DOMAIN`, `STAGING_UP`, `PROD_UP`. Repository secret: `AWS_ACCOUNT_ID`, which only hides the account ID in logs. GitHub environments: `infra-staging`, `infra-prod`, `release`, `agent`.
+- Repository variables: `AWS_REGION`, `ECR_REGISTRY`, `ROLE_PUSH`, `ROLE_PLAN`, `ROLE_APPLY`, `DOMAIN`, `STAGING_UP`, `PROD_UP`. Repository secret: `AWS_ACCOUNT_ID`, which only hides the account ID in logs. GitHub environments: `infra-staging`, `infra-prod`, `infra-approval`, `release`, `agent`.
+- `infra.yml` applies `network`, `cluster`, `data` after a merge: a plan that `.github/scripts/infra_classify.py` calls SAFE (allow-list, deny by default) applies alone in `infra-<env>`, anything else after the owner approves in `infra-approval`. Plans never leave their job.
 - Required checks: `app`, `frontend`, `terraform`, `gitops`, `security`.
 - `incidents.yml` (every 10 minutes) keeps one open issue per environment (alert, severity, runbook, bundle key, nothing else), closes it when the alerts stop, and starts `agent.yml` for critical ones and for the warnings about api or frontend listed in `.github/scripts/agent-policy.json`.
 - `agent.yml` runs only when repository variable `AGENT_ENABLED` is `true`, started by `incidents.yml` or by the owner (label `agent:plan` or `agent:build`, or a comment). Environment `agent` holds `ANTHROPIC_API_KEY`; results are pushed with `release`'s `DEPLOY_KEY`. A proposal never changes `.github/`, `.claude/`, `agents/`, `AGENTS.md` or `infra/`.
