@@ -13,6 +13,8 @@ run-name: >-
 #            no AWS or GitHub credentials in its environment; stores the trace afterwards
 #   act      incidents: no model; validates one of rollback, restart, scale and commits it
 #   propose  agent:plan and agent:build: no model; comments or opens a pull request
+#   merge    merges the coding agent's own pull request once its checks pass, starts the build
+#   unlabel  removes an agent label that somebody other than the owner added
 #   finish   incidents: hands over a failed run, stores the incident record
 #   op-*     a database backup or restore the owner asked for: no model; op-start checks the
 #            request and commits it, op-watch reads the Job's report, op-end removes it

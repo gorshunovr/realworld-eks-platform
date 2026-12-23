@@ -10,7 +10,7 @@ Most of the code, configuration and documentation here was written by AI agents 
 | Coordinator | Opus 5.6 | Plan, contract, briefs, review, every AWS and cluster change, merging, some fixes and documents |
 | Builders: application, Terraform, GitOps, CI/CD, monitoring, incident agent, operations automation | Sonnet 5.6 | One area each, on a branch of its own |
 | Reviewer | Sonnet 5.6 | Compared the work with the contract; could not edit; 7 findings, all fixed |
-| Security reviewer | Opus 5.6, once | Looked for ways to misuse the pipeline, permissions and agents; 7 findings, 6 fixed, 1 listed as a gap |
+| Security reviewer | Opus 5.6, once | Looked for ways to misuse the pipeline, permissions and agents; 7 findings, all fixed |
 
 At most three builders worked at once.
 
@@ -24,7 +24,7 @@ At most three builders worked at once.
 ## What limited the agents
 
 - Builders had no cloud access. [A hook](../.claude/hooks) blocks AWS, cluster, Terraform apply and push commands for them, and only the coordinator worked with the account, through one scoped role.
-- `main` accepts only pull requests with five passing checks. The exception is the deploy key, which commits image digests and the on-call agent's checked actions.
+- `main` accepts only pull requests with five passing checks. The exception is the deploy key, which commits image digests, the on-call agent's checked actions and requested database operations.
 - The owner approved each stage: foundation, staging, production.
 
 ## Where it went wrong
@@ -37,4 +37,4 @@ Worth knowing before copying this approach:
 
 ## Agents in operation
 
-Separate from the building, this repository has two agents of its own: an on-call agent that reads logs but writes no code, and a coding agent that writes code but reads no logs. The first has repaired staging twice; the second is tested but has had no live run yet. Their limits are in the [runbooks](runbooks/README.md) and in [design decision 14](decisions.md#14-an-agent-on-call).
+Separate from the building, this repository has two agents of its own: an on-call agent that reads logs but writes no code, and a coding agent that writes code but reads no logs. The first has repaired staging twice; the second has had one live run: its change merged by itself and was tested on staging. Their limits are in the [runbooks](runbooks/README.md) and in [design decision 14](decisions.md#14-an-agent-on-call).

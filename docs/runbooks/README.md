@@ -37,7 +37,7 @@ Revert the commit through a pull request. ArgoCD undoes changes made by hand in 
 Critical means act now. Warning means today.
 
 ## From alert to fix
-The alert bridge saves redacted evidence in a private bucket. `incidents.yml` (about every 10 minutes) keeps **one open issue per environment**; further alerts within 24 hours join it as comments. Each names its bundle; read it with `aws s3 cp s3://<incidents bucket>/<bundle> -`. When all its alerts stop, the issue is closed.
+The alert bridge saves redacted evidence in a private bucket. `incidents.yml` (about every 10 minutes) keeps **one open issue per environment**; further alerts join it as comments. An incident closed within the last 24 hours is reopened for a new alert. Each names its bundle; read it with `aws s3 cp s3://<incidents bucket>/<bundle> -`. When all its alerts stop, the issue is closed.
 
 ## What the agent does alone
 The agent starts by itself for critical alerts, for slow budget burn, and for api or frontend crash looping or degraded. In the environments listed in the repository variable `AGENT_ACT_ENVS` it may, without asking, do one of these per run:
@@ -54,7 +54,7 @@ Elsewhere it only comments a plan. It never repeats the same action in an incide
 
 **Stop it:** set the repository variable `AGENT_ENABLED` to anything but `true`, or cancel the run.
 
-**After a rollback** the bad change is still on `main`. Revert it: the next build deploys `main` to staging again. A rollback in prod also marks staging as not verified, so `promote.yml` refuses until a new build passes. Close any promotion pull request that is already open.
+**After a rollback** the bad change is still on `main`, and the next build deploys it to staging again. The coding agent gets [a task to fix it](../../.github/SETUP.md#two-agents); if its fix does not merge, revert the change. A rollback in prod also marks staging as not verified, so `promote.yml` refuses until a new build passes. Close any promotion pull request that is already open.
 
 ## Asking the agent
 Only the owner can. Label an issue you opened `agent:plan` or `agent:build`; comment on it to continue. On an incident a comment is enough, and `agent:build` is refused: the on-call agent writes no code. Text by anyone else never reaches the model, and an agent label added by anyone else is removed. What `agent:build` proposes merges by itself if `.github/scripts/merge_gate.py` allows every changed file and all checks pass; otherwise it waits for you.

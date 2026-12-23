@@ -3,7 +3,7 @@ name: Incidents
 # Alerts to incidents (.github/scripts/incidents.py):
 #   - one open issue per environment; further alerts within 24 hours join it
 #   - when its alerts stop: comment, write the record, close
-#   - while critical ones fire: start agent.yml (at most one run per environment)
+#   - while an alert the agent may handle fires: start agent.yml (at most one run per environment)
 # The repository is public, so the evidence stays in S3. The "open" job can read only the
 # index objects, which hold no evidence.
 on:

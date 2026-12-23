@@ -17,7 +17,7 @@ flowchart LR
   W --> C[Production: 10%, 50%, 100%]
 ```
 
-Nothing skips staging. Staging stops by itself when nothing needs it.
+Application images and chart versions never skip staging. Other changes in `gitops/` reach both environments at the merge. Staging stops by itself when nothing needs it, unless you started it by hand.
 
 ## What do you want to do?
 
@@ -27,11 +27,11 @@ Nothing skips staging. Staging stops by itself when nothing needs it.
 | **Get a plan first** | The same, with `agent:plan` | A comment with the plan. Add `agent:build` when you agree |
 | **Answer an agent** | Comment on its issue | It continues. No label is needed |
 | **Change something yourself** | Open a pull request and merge it | The same path as above |
-| **Update dependencies** | Nothing. To start one now, tick its box in the *Dependency Dashboard* issue | Renovate opens pull requests every Monday and merges those that pass |
+| **Update dependencies** | Nothing. To start one now, tick its box in the *Dependency Dashboard* issue | Renovate opens pull requests every Monday. You merge them: automerge is off in `.github/renovate.json` |
 | **Use staging yourself** | **Actions → Staging → Run workflow → up** | About 40 minutes later it is up, and it stays until you choose **down** (about 30 minutes). **down** is refused while an agent, a build or a test runs |
-| **Back up or restore a database** | Issue with the environment's label: "Restore staging from the latest backup", then `agent:build` | See [the backup runbook](runbooks/backup.md). That environment must be up, and `RESTORE_ENVS` must name it |
+| **Back up or restore a database** | Issue with the environment's label: "Restore staging from the latest backup", then `agent:build` | See [the backup runbook](runbooks/backup.md). That environment must be up. For a restore, `RESTORE_ENVS` must also name it |
 | **Promote now, without the hour** | **Actions → Promote to prod → Run workflow**, then merge its pull request | The staging tests must still have passed |
-| **Change AWS resources** | Pull request in `infra/`, then approve the run in **Actions → Infra** | Staging gets the change when it is next built |
+| **Change AWS resources** | Pull request in `infra/`, then approve the run in **Actions → Infra** | Applied to the environments that are up; staging that is down gets it when it is next built. The `argocd` layer is applied from a laptop |
 
 ## Labels
 
@@ -115,7 +115,7 @@ Settings → Secrets and variables → Actions → Variables:
 | `AGENT_ENABLED` | `false` | No agent runs |
 | `AGENT_ACT_ENVS` | `staging` | The on-call agent only advises in production |
 | `AUTO_PROMOTE` | `false` | Only dependency updates reach production by themselves |
-| `TIMER` | `false` | No automatic check at all: no incidents, promotion, or starting and stopping of staging. To resume, set `true` and run **Actions → Timer** once |
+| `TIMER` | `false` | No automatic check at all: no incidents, uptime check, promotion, issue progress, or starting and stopping of staging. To resume, set `true` and run **Actions → Timer** once |
 
 ## Costs
 
@@ -123,7 +123,7 @@ Production costs about $13 a day. Staging costs about $8.50 for a full day, and 
 
 ## Taking it over
 
-1. Fork or copy the repository, then follow [`infra/bootstrap`](../infra/bootstrap/README.md) and [`.github/SETUP.md`](../.github/SETUP.md) for your account, domain and repository.
+1. Fork or copy the repository. Replace the repository address in `gitops/` (ArgoCD sources, the signing identity Kyverno checks, runbook links), and the state bucket, domain and repository identity in `infra/`. Then follow [`infra/bootstrap`](../infra/bootstrap/README.md) and [`.github/SETUP.md`](../.github/SETUP.md).
 2. The owner is the account that owns the repository; agents obey only that account. In an organization the owner is not a person, so change `repository_owner_id` in the workflows to the id of a person first.
 3. Read [known gaps](known-gaps.md) before using this for something real.
 

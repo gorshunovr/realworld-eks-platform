@@ -5,7 +5,7 @@
 | Layer | Contents |
 |---|---|
 | `network` | VPC over 3 zones, NAT, S3 endpoint, flow logs |
-| `cluster` | EKS, managed node group, add-ons, Karpenter IAM and queue, Pod Identity roles, Loki and backup buckets, certificate |
+| `cluster` | EKS, managed node group, add-ons, Karpenter IAM and queue, Pod Identity roles, Loki, backup and incidents buckets, volume snapshots, certificate |
 | `data` | RDS PostgreSQL, ElastiCache Valkey, Secrets Manager |
 | `argocd` | ArgoCD, the root app, the cluster secret GitOps reads |
 
@@ -27,7 +27,7 @@ Terraform asks for approval layer by layer. `plan` works only for layers whose p
 
 `prod`: set `deletion_protection = false` in `live/prod/data` and apply before destroying. Non-empty buckets also stop the destroy, on purpose.
 
-Staging destroy still leaves a final database snapshot (`rwp-staging-db-final-*`); delete old ones by hand.
+Staging destroy still leaves a final database snapshot (`rwp-staging-db-final-*`). The **Staging** workflow keeps the newest two; after a destroy from a laptop, delete old ones by hand.
 
 ## Secrets
 

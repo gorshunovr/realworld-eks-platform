@@ -4,8 +4,10 @@
 |---|---|---|
 | `ci.yml` | pull requests, `main` | required checks `app`, `frontend`, `terraform`, `gitops`, `security` |
 | `build.yml` | app changes on `main` | build, scan, push, sign, write the digests to staging |
-| `staging-verify.yml` | digest or staging chart version commit | waits for ArgoCD, then Playwright and k6 against staging, status `staging-verified` |
-| `promote.yml` | hourly, manual | pull request copying verified digests and chart versions to prod |
+| `staging-verify.yml` | digest or staging chart version commit, and after staging is built | waits for ArgoCD, then Playwright and k6 against staging, status `staging-verified` |
+| `promote.yml` | every 10 minutes from `timer.yml`, hourly, manual | pull request copying verified digests and chart versions to prod; tells issues where their change is |
+| `incidents.yml` | every 10 minutes | alerts to issues; starts the on-call agent |
+| `agent.yml` | from `incidents.yml`; your agent label or comment | the on-call and coding agents |
 | `staging.yml` | by hand, and from `timer.yml` | builds staging when a new version waits for its tests, removes it when nothing needs it |
 | `infra.yml` | `infra/` pull requests, merges, manual | plan; apply `network`, `cluster`, `data`: safe plans alone, others after approval |
 | `uptime.yml` | every 15 minutes, weekly | issue while prod is down; cost reminder |
@@ -16,7 +18,7 @@
 
 ## Repository settings
 
-**Variables:** `AWS_REGION`, `ECR_REGISTRY`, `ROLE_PUSH`, `ROLE_PLAN`, `ROLE_APPLY`, `ROLE_STAGING` (empty = `staging.yml` does nothing), `DOMAIN` (prod host; staging is `staging.` in front), `STAGING_UP`, `PROD_UP`, `AGENT_ENABLED` (`true` lets the agent run), `AGENT_ACT_ENVS` (where it may act alone, for example `staging prod`; elsewhere it only comments a plan), `TIMER` (`true` keeps `timer.yml` going), `RESTORE_ENVS` (where a restore you ask for may run, for example `staging`; empty = nowhere, `docs/runbooks/backup.md`).
+**Variables:** `AWS_REGION`, `ECR_REGISTRY`, `ROLE_PUSH`, `ROLE_PLAN`, `ROLE_APPLY`, `ROLE_STAGING` (empty = `staging.yml` does nothing), `DOMAIN` (prod host; staging is `staging.` in front), `STAGING_UP` (`true` only if you built staging from a laptop; `staging.yml` then leaves it alone), `PROD_UP`, `AUTO_PROMOTE` (`true` promotes every verified change, not only Renovate's), `PROMOTE_SOAK_MINUTES` (default 60), `AGENT_ENABLED` (`true` lets the agent run), `AGENT_ACT_ENVS` (where it may act alone, for example `staging prod`; elsewhere it only comments a plan), `TIMER` (`true` keeps `timer.yml` going), `RESTORE_ENVS` (where a restore you ask for may run, for example `staging`; empty = nowhere, `docs/runbooks/backup.md`).
 
 **Repository secret:** `AWS_ACCOUNT_ID`, only so that GitHub hides it in logs.
 
@@ -25,7 +27,7 @@
 | Environment | Secrets | Reviewers |
 |---|---|---|
 | `release` | `DEPLOY_KEY`: private half of a deploy key with write access | none |
-| `infra-staging`, `infra-prod` | `OPERATOR_CIDRS`, a JSON list of CIDRs | **none** (see below) |
+| `infra-staging`, `infra-prod` | `OPERATOR_CIDRS`, a JSON list of CIDRs | yourself, so every apply needs your click (see below) |
 | `infra-approval` | none | yourself |
 | `staging-lifecycle` | `OPERATOR_CIDRS` | none |
 | `agent` | `ANTHROPIC_API_KEY` (on-call agent and plans) | none |
@@ -42,9 +44,9 @@ Its pull request merges by itself when `merge_gate.py` allows every path (applic
 
 `infra.yml` applies a plan alone only if `.github/scripts/infra_classify.py` calls it SAFE: nothing but create or in-place update of the few resource types in its `ALLOWED` list, no unknown values where they matter, no drift reverted. Everything else waits for your click on `infra-approval`. A first build of an environment is never SAFE.
 
-To switch over, in this order: create `infra-approval` with yourself as reviewer (the workflow refuses to run without it), merge, then remove the reviewer from `infra-staging` and `infra-prod`.
+This is built but not switched on: `infra-staging` and `infra-prod` still have a reviewer. To switch over, in this order: create `infra-approval` with yourself as reviewer (the workflow refuses to run without it), merge, then remove the reviewer from `infra-staging` and `infra-prod`.
 
-**The trade-off, plainly.** Before, AWS itself required your click: the apply role trusts only `infra-staging` and `infra-prod`, and both had a reviewer. After the switch, the click is enforced by the workflow file, not by AWS. Any job on `main` that names `infra-staging` or `infra-prod` gets PowerUser and environment IAM without asking. So whoever can put a workflow on `main` can change production: you, a merged pull request (also an automatically merged dependency update of an action), and anything holding the deploy key, which bypasses the ruleset. Today's guards are that the agent refuses changes under `.github/` and that the deploy key is only in `release`. Keeping the reviewers instead means every apply needs a click again. A real service would give automatic applies their own role with only the permissions of the safe types; that is a change in `infra/bootstrap`.
+**The trade-off, plainly.** With the reviewers, AWS itself requires your click: the apply role trusts only `infra-staging` and `infra-prod`. After the switch, the click is enforced by the workflow file, not by AWS. Any job on `main` that names `infra-staging` or `infra-prod` gets PowerUser and environment IAM without asking. So whoever can put a workflow on `main` can change production: you, a merged pull request (also a dependency update of an action, if Renovate merges it by itself), and anything holding the deploy key, which bypasses the ruleset. Today's guards are that the agent refuses changes under `.github/` and that the deploy key is only in `release`. Keeping the reviewers instead means every apply needs a click again. A real service would give automatic applies their own role with only the permissions of the safe types; that is a change in `infra/bootstrap`.
 
 **Ruleset for `main`:** require a pull request and the five checks; block force pushes; bypass list: **Deploy keys** (for the digest commit).
 
@@ -54,15 +56,16 @@ To switch over, in this order: create `infra-approval` with yourself as reviewer
 
 ## Releases without a person
 
-Renovate pull request (all update types, majors one each, at least 3 days after the release) → required checks → Renovate merges it → staging → `staging-verify.yml` → a soak of `PROMOTE_SOAK_MINUTES` (default 60) with no incident → `promote.yml` opens the promotion, which merges when its checks pass. Staging starts and stops for this by itself (`staging.yml`).
+Renovate pull request (all update types, majors one each, at least 3 days after the release) → required checks → you merge it (`automerge` is `false` in `.github/renovate.json`) → staging → `staging-verify.yml` → a soak of `PROMOTE_SOAK_MINUTES` (default 60) with no incident → `promote.yml` opens the promotion, which merges when its checks pass. Staging starts and stops for this by itself (`staging.yml`).
 
 Set up once:
 1. Install the [Renovate app](https://github.com/apps/renovate) for this repository only.
 2. Settings → General → Pull Requests: **Allow squash merging**.
 3. Keep the ruleset as it is, with **no required approvals** (else nothing merges by itself). Do not add Renovate to the bypass list.
 4. Set the variable `ROLE_STAGING`: without staging nothing is verified, so nothing reaches prod.
+5. Set the variable `TIMER` to `true` and run **Actions → Timer** once.
 
-Renovate merges only its own pull requests (it is built into the app); `promote.yml` merges only the pull request it opened itself.
+With automerge on, Renovate merges only its own pull requests; `promote.yml` merges only the pull request it opened itself.
 
 **What goes to prod alone:** changes whose every commit is a merged pull request of the Renovate app (numeric id in `promote_gate.py`). Anything else waits for **Run workflow** on `promote.yml`, unless the repository variable `AUTO_PROMOTE` is `true`.
 

@@ -54,7 +54,7 @@ flowchart LR
   prod -.->|errors or latency too high| abort[Automatic abort]
 ```
 
-CI has no access to the clusters. It changes Git, and ArgoCD inside each cluster pulls. An image runs only if this repository's build workflow on `main` signed it.
+CI has no access to the production cluster. It changes Git, and ArgoCD inside each cluster pulls. Only the workflow that builds and removes staging reaches the staging cluster. An image runs only if this repository's build workflow on `main` signed it.
 
 ## Requirements and where to find them
 
@@ -64,7 +64,7 @@ CI has no access to the clusters. It changes Git, and ArgoCD inside each cluster
 | Terraform | 4 layers per environment, remote state with native S3 locking | `infra/` |
 | Managed services | EKS, RDS, ElastiCache, S3, ECR, Secrets Manager, ACM, Route 53, CloudWatch | `infra/modules` |
 | CI/CD | tests, scans, signed images, GitOps, canary, promotion | `.github/workflows`, `gitops/` |
-| Performance regression | k6 on staging compared with a stored baseline; canary aborts on latency | `tests/perf`, `gitops/apps/api/templates/analysis.yaml` |
+| Performance regression | k6 on staging compared with a stored baseline (warns only); canary aborts on latency | `tests/perf`, `gitops/apps/api/templates/analysis.yaml` |
 | Daily backups | RDS automated backups with point-in-time recovery, daily dump to S3, daily volume snapshots | `infra/modules`, [`docs/runbooks/backup.md`](docs/runbooks/backup.md) |
 | Central logging | Alloy to Loki on S3; AWS service logs in CloudWatch, both in Grafana | `gitops/platform/monitoring` |
 | Observability | Prometheus, Alertmanager, Grafana dashboards for the service, the data tier and the cluster | `gitops/platform/monitoring` |
@@ -75,7 +75,7 @@ CI has no access to the clusters. It changes Git, and ArgoCD inside each cluster
 
 **Build it in an AWS account.** You need Terraform 1.17, the AWS CLI, `kubectl`, `jq` and a DNS zone you can delegate.
 
-1. **Once per account:** apply [`infra/bootstrap`](infra/bootstrap/README.md) (state bucket, DNS zone, image repositories, IAM entry points) and delegate the domain to the name servers it prints. Change the state bucket name, domain and repository identity to your own.
+1. **Once per account:** apply [`infra/bootstrap`](infra/bootstrap/README.md) (state bucket, DNS zone, image repositories, IAM entry points) and delegate the domain to the name servers it prints. First change the names to your own: see [taking it over](docs/how-to-use.md#taking-it-over). Also create the [Spot service-linked role](infra/README.md#build-and-destroy).
 2. **Once per repository:** set the variables, secrets, environments and branch rules listed in [`.github/SETUP.md`](.github/SETUP.md).
 3. **Per environment:**
    ```sh
@@ -83,7 +83,7 @@ CI has no access to the clusters. It changes Git, and ArgoCD inside each cluster
    infra/env.sh staging apply    # network, cluster, data, argocd
    ```
    The last layer installs ArgoCD, which then installs everything in `gitops/` by itself. In GitHub, **Actions → Staging → up** does the same for staging.
-4. **Release:** a merge to `main` that touches the application builds images. Staging starts if it is down, runs the tests, and an hour later the release goes to production by itself. [How to work with this repository](docs/how-to-use.md) explains every way in.
+4. **Release:** a merge to `main` that touches the application builds images. Staging starts if it is down and runs the tests. With `AUTO_PROMOTE` set to `true`, the release goes to production by itself an hour later. [How to work with this repository](docs/how-to-use.md) explains every way in.
 5. **Remove it:** `infra/env.sh staging destroy`. It lets the controllers delete their load balancers, volumes and nodes before Terraform deletes the cluster. Production also has deletion protection.
 
 ArgoCD has no public address: `kubectl -n argocd port-forward svc/argocd-server 8443:443`.
@@ -122,7 +122,7 @@ The full, deliberately blunt list is in [`docs/known-gaps.md`](docs/known-gaps.m
 - **One AWS account and one region**, and staging and production share a DNS zone.
 - **Changes are not specified or reviewed before they merge.** Tests and path rules decide; there is no spec-driven process and no reviewing agent.
 - **No tracing and no web application firewall.**
-- **The Terraform apply role is broad.** Which changes need approval is decided by the workflow, not by AWS.
+- **The Terraform apply role is broad.** Every apply needs a click today. Once safe changes apply themselves, the workflow decides which ones need it, not AWS.
 - **Database migrations have no automatic way back**; the agent refuses to roll back across one.
 
 ## Repository map
