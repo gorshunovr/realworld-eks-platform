@@ -62,12 +62,28 @@ func ArticleCreate(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"article": serializer.Response()})
 }
 
+const (
+	defaultLimit = 20
+	maxLimit     = 100
+)
+
+// capLimit turns the `limit` query parameter into a page size from 1 to maxLimit.
+// Missing, non-numeric, zero and negative values give defaultLimit.
+func capLimit(limit string) string {
+	n, err := strconv.Atoi(limit)
+	// On ErrRange n is the nearest int, so a huge number is capped, not defaulted.
+	if n <= 0 || (err != nil && !errors.Is(err, strconv.ErrRange)) {
+		n = defaultLimit
+	}
+	return strconv.Itoa(min(n, maxLimit))
+}
+
 func ArticleList(c *gin.Context) {
 	//condition := ArticleModel{}
 	tag := c.Query("tag")
 	author := c.Query("author")
 	favorited := c.Query("favorited")
-	limit := c.Query("limit")
+	limit := capLimit(c.Query("limit"))
 	offset := c.Query("offset")
 	articleModels, modelCount, err := FindManyArticle(tag, author, limit, offset, favorited)
 	if err != nil {
@@ -79,7 +95,7 @@ func ArticleList(c *gin.Context) {
 }
 
 func ArticleFeed(c *gin.Context) {
-	limit := c.Query("limit")
+	limit := capLimit(c.Query("limit"))
 	offset := c.Query("offset")
 	myUserModel := c.MustGet("my_user_model").(users.UserModel)
 	if myUserModel.ID == 0 {
