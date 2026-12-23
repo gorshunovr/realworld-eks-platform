@@ -42,6 +42,10 @@ jobs:
           commit=$(git log -1 --format=%H -- "${files[@]}" gitops/platform/versions/staging.yaml)
           digests=$(git log -1 --format=%H -- "${files[@]}")
           source=$(git log -1 --format='%(trailers:key=Source,valueonly)' "$digests" | head -1)
+          if [ -z "$source" ] && [ -n "$(git log -1 --format='%(trailers:key=Agent-Action,valueonly)' "$digests")" ]; then
+            echo "::notice::staging runs a release the agent rolled back to; it is not tested again and can't be promoted"
+            exit 0
+          fi
           [[ $source =~ ^[0-9a-f]{40}$ ]] || { echo "::error::$digests has no Source trailer; not a build.yml digest commit"; exit 1; }
           printf 'commit=%s\nsource=%s\n' "$commit" "$source" >>"$GITHUB_OUTPUT"
       - name: Staging is down
@@ -64,7 +68,7 @@ jobs:
   # one prefix the read-only CI role may read (index/).
   rollout:
     needs: gate
-    if: vars.STAGING_UP == 'true'
+    if: vars.STAGING_UP == 'true' && needs.gate.outputs.source != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
