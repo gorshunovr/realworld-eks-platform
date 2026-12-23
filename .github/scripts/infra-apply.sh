@@ -2,8 +2,8 @@
 # Usage: infra-apply.sh <staging|prod> auto|approved
 #   auto      plans network, cluster, data in order and applies each SAFE plan exactly as
 #             saved. At the first UNSAFE one it stops and writes hold_<env>=<hash of its changes>.
-#   approved  plans again and applies everything; the first unsafe plan must list the same
-#             changes as the one the owner saw (HOLD=<hash>).
+#   approved  plans again and applies the unsafe plan the owner saw (HOLD=<hash>) and the safe
+#             ones around it. Another unsafe plan stops it: that one needs its own approval.
 # Plans hold secrets: they stay in RUNNER_TEMP, and only action, type and address are shown.
 set -euo pipefail
 env=$1 mode=$2
@@ -48,13 +48,15 @@ for layer in network cluster data; do
       echo "$env $layer and the layers after it wait for the owner's approval" | tee -a "$summary"
       exit 0
     fi
-    if [ -z "$checked" ]; then
-      [ "$hash" = "${HOLD:?}" ] || {
-        echo "::error::the plan is not the one that was approved; start the workflow again"
-        exit 1
-      }
-      checked=yes
-    fi
+    [ -z "$checked" ] || {
+      echo "::error::$layer has changes nobody has approved yet; start the workflow again to see and approve them"
+      exit 1
+    }
+    [ "$hash" = "${HOLD:?}" ] || {
+      echo "::error::the plan is not the one that was approved; start the workflow again"
+      exit 1
+    }
+    checked=yes
   fi
   # Progress and errors only: attribute values stay out of the log.
   terraform -chdir="$dir" apply -input=false -no-color -lock-timeout=5m "$RUNNER_TEMP/plan" 2>&1 |

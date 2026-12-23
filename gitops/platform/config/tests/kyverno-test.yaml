@@ -7,4 +7,4 @@ resources: [pods.yaml]
 variables: values.yaml
 results:
   - {policy: require-image-digest, isValidatingPolicy: true, kind: Pod, resources: [by-digest], result: pass}
-  - {policy: require-image-digest, isValidatingPolicy: true, kind: Pod, resources: [by-tag, init-by-tag], result: fail}
+  - {policy: require-image-digest, isValidatingPolicy: true, kind: Pod, resources: [by-tag, init-by-tag, other-registry], result: fail}

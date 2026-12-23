@@ -18,7 +18,8 @@ ALLOWED = (
     r"docs/(?!runbooks/|templates/)[A-Za-z0-9_./-]+\.md",  # runbooks steer the on-call agent
 )
 # Database schema and roles: a person decides (the same files actions.schema() compares).
-NEEDS_OWNER = r"migrate\.go|common/nullable\.go|([A-Za-z0-9_/-]*[/_])?models\.go|(.*/)?(AGENTS|CLAUDE)\.md"
+# Helpers and setup that existing tests run through: changing them changes those tests.
+NEEDS_OWNER = r"common/test_helpers\.go|common/testdb/.*|frontend/src/test-setup\.ts|migrate\.go|common/nullable\.go|([A-Za-z0-9_/-]*[/_])?models\.go|(.*/)?(AGENTS|CLAUDE)\.md"
 TEST = r".*(_test\.go|\.spec\.ts|\.test\.ts)"
 REQUIRED = ("app", "frontend", "terraform", "gitops", "security")
 ACTIONS_APP = 15368  # the numeric id of the GitHub Actions app
@@ -39,9 +40,10 @@ def refusal(changes, added_text):
         if re.fullmatch(TEST, path):
             if status != "A":
                 return f"{path}: it changes or removes an existing test"
-            # TestMain can silence every other test of its package.
-            if "TestMain" in added_text(path):
-                return f"{path}: a new test file with TestMain"
+            # These can silence every other test of the package.
+            if path.endswith(".go") and re.search(r"TestMain|\bfunc\s+init\b|\bExit\b|^\s*//go:|^\s*import\s+\.|^\s*\.\s*\"",
+                                                  added_text(path), re.M):
+                return f"{path}: a new test file that could stop or skip other tests"
         elif status == "A" and path.endswith(".go") and re.search(r'^\s*(import\s+)?"C"', added_text(path), re.M):
             return f"{path}: cgo"
     return None

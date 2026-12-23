@@ -140,6 +140,7 @@ jobs:
     outputs:
       result: ${{ steps.collect.outputs.result }}
       operation: ${{ steps.collect.outputs.operation }}
+      withheld: ${{ steps.collect.outputs.withheld }}
       turns: ${{ steps.model.outputs.turns }}
       cost: ${{ steps.model.outputs.cost }}
       sha: ${{ steps.input.outputs.sha }}
@@ -292,6 +293,21 @@ jobs:
             exit 1
           fi
           [ "$(wc -c <"$result")" -le 100000 ] || { echo "::error::the result is larger than 100 kB"; exit 1; }
+          # Later jobs get the result as a variable, and GitHub prints variables in the public
+          # log. So the check comes first, with the checker of main, not the model's copy.
+          check() { python3 -I -B gitops/platform/monitoring/files/redact.py check "$1" <"$2"; }
+          kind='plan'
+          [ "$MODE" != build ] || kind='diff'
+          if ! found=$(check "$kind" "$result"); then
+            # A rollback must not fail because of its explanation: drop only that.
+            if [ "$MODE" = incident ] && jq -ce '.reason = "(withheld: it looked like private data)"' "$result" >"$result.safe" &&
+              check plan "$result.safe" >/dev/null; then
+              mv "$result.safe" "$result"
+            else
+              echo "withheld=${found:-something that could not be checked}" >>"$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
           echo "result=$(base64 -w0 "$result")" >>"$GITHUB_OUTPUT"
           # No change to any file, but an answer that names an operation.
           if [ "$OPS" = true ] && [ ! -s "$result" ]; then
@@ -300,7 +316,7 @@ jobs:
               echo "::error::the answer contains the API key; dropped"
               exit 1
             fi
-            if grep -q '"operation"' "$RUNNER_TEMP/answer" && [ "$(wc -c <"$RUNNER_TEMP/answer")" -le 2000 ]; then
+            if check plan "$RUNNER_TEMP/answer" >/dev/null && grep -q '"operation"' "$RUNNER_TEMP/answer" && [ "$(wc -c <"$RUNNER_TEMP/answer")" -le 2000 ]; then
               echo "operation=$(base64 -w0 "$RUNNER_TEMP/answer")" >>"$GITHUB_OUTPUT"
             fi
           fi
@@ -397,6 +413,7 @@ jobs:
         id: check
         env:
           RESULT: ${{ needs.think.outputs.result }}
+          WITHHELD: ${{ needs.think.outputs.withheld }}
           MODE: ${{ needs.gate.outputs.mode }}
           NUMBER: ${{ needs.gate.outputs.issue }}
         run: |
@@ -405,6 +422,7 @@ jobs:
             echo "rejected=$1" >>"$GITHUB_OUTPUT"
             exit 0
           }
+          [ -z "$WITHHELD" ] || reject "it looks like it contains: $WITHHELD"
           kind='plan'
           [ "$MODE" != build ] || kind='diff'
           # Runs before the patch is applied, so the patch cannot change the checker.

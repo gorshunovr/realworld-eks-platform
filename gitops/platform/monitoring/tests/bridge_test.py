@@ -121,6 +121,20 @@ class BridgeTest(unittest.TestCase):
             "env": "staging", "alert": "APIDown", "startsAt": "2026-01-02T03:04Z", "bundle": f"bundles/{name}",
             "app": "", "severity": "critical", "runbook": bridge.RUNBOOKS + "api-down.md", "state": "firing"})
 
+    def test_credentials_in_many_shapes(self):
+        for text, secret in (("postgres://app:S3c!etPw@db:5432/x", "S3c!etPw"),
+                             ("aws_secret_access_key=abcDEF123/x+y", "abcDEF123"),
+                             ('"SecretAccessKey":"abcDEF123"', "abcDEF123"),
+                             ('{\\"password\\":\\"hunter2pw\\"}', "hunter2pw"),
+                             ('password "hunter2pw"', "hunter2pw"), ("DB_PASSWORD=hunter2pw", "hunter2pw"),
+                             ("to=alice%40example.net", "alice"), ("redis://:pa55word@cache:6379", "pa55word")):
+            self.assertNotIn(secret, redact.redact(text), text)
+            self.assertTrue(redact.findings(text, loose=True), text)
+        for text in ("password=<redacted>", "roll back the api: the password is missing", "see https://example.com:443/a",
+                     "JWT_SECRET: ${JWT_SECRET}"):
+            self.assertEqual(redact.findings(text, loose=True), [], text)
+        self.assertNotIn("eyJ", redact.redact("x" * 990 + " " + JWT)[:1000])
+
     def test_rollout_state_holds_names_states_and_revisions_only(self):
         bridge.report_rollout()
         self.assertEqual(list(store), ["/index/status/staging.json"])

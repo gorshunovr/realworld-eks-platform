@@ -355,6 +355,7 @@ components:
         security: {cookie_secure: true, disable_gravatar: true}
         users: {allow_sign_up: false, allow_org_create: false}
         auth.anonymous: {enabled: false}
+        metrics: {enabled: false} # /metrics needs no login and would be public
         snapshots: {external_enabled: false}
         public_dashboards: {enabled: false}
         analytics: {reporting_enabled: false, check_for_updates: false, check_for_plugin_updates: false}
