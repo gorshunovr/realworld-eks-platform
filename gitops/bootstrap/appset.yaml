@@ -1,0 +1,54 @@
+# One parent Application per cluster secret. It renders ../platform, which holds every child Application.
+# The annotations of the Terraform-made cluster secret are the only input from Terraform.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: cluster
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - clusters:
+        selector:
+          matchExpressions:
+            - key: environment
+              operator: Exists
+  template:
+    metadata:
+      name: "rwp-{{ .metadata.labels.environment }}"
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io
+    spec:
+      project: platform
+      source:
+        repoURL: https://github.com/gorshunovr/realworld-eks-platform.git
+        targetRevision: main
+        path: gitops/platform
+        helm:
+          values: |
+            cluster:
+              env: {{ .metadata.labels.environment | quote }}
+              name: {{ .metadata.annotations.cluster_name | quote }}
+              region: {{ .metadata.annotations.region | quote }}
+              accountId: {{ .metadata.annotations.account_id | quote }}
+              vpcId: {{ .metadata.annotations.vpc_id | quote }}
+              domain: {{ .metadata.annotations.domain | quote }}
+              host: {{ .metadata.annotations.host | quote }}
+              karpenterNodeRole: {{ .metadata.annotations.karpenter_node_role | quote }}
+              karpenterQueue: {{ .metadata.annotations.karpenter_queue | quote }}
+              backupBucket: {{ .metadata.annotations.backup_bucket | quote }}
+              dbMasterSecretArn: {{ .metadata.annotations.db_master_secret_arn | quote }}
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: argocd
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        retry:
+          limit: 10
+          backoff:
+            duration: 10s
+            factor: 2
+            maxDuration: 3m

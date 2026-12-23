@@ -1,0 +1,171 @@
+# Every Application on a cluster. Lower waves must be healthy before higher ones are first applied.
+# For monitoring: add its components at wave 2, then set serviceMonitors to true.
+repoURL: https://github.com/gorshunovr/realworld-eks-platform.git
+revision: main
+serviceMonitors: false # their CRD arrives with Prometheus
+cluster: {} # set by bootstrap/appset.yaml
+
+components:
+  # ---- wave 0: operators and their CRDs
+  - name: aws-load-balancer-controller
+    wave: 0
+    namespace: kube-system
+    chart: {repo: https://aws.github.io/eks-charts, name: aws-load-balancer-controller, version: 3.8.0}
+    # the chart makes a new webhook certificate on every render
+    ignoreDifferences:
+      - {kind: Secret, name: aws-load-balancer-tls, namespace: kube-system, jsonPointers: [/data]}
+      - {group: admissionregistration.k8s.io, kind: MutatingWebhookConfiguration, jqPathExpressions: [".webhooks[]?.clientConfig.caBundle"]}
+      - {group: admissionregistration.k8s.io, kind: ValidatingWebhookConfiguration, jqPathExpressions: [".webhooks[]?.clientConfig.caBundle"]}
+    values: |
+      clusterName: {{ .Values.cluster.name }}
+      region: {{ .Values.cluster.region }}
+      vpcId: {{ .Values.cluster.vpcId }}
+      enableServiceMutatorWebhook: false
+      serviceAccount:
+        name: aws-load-balancer-controller
+      podDisruptionBudget:
+        maxUnavailable: 1
+      serviceMonitor:
+        enabled: {{ .Values.serviceMonitors }}
+
+  - name: external-secrets
+    wave: 0
+    namespace: external-secrets
+    chart: {repo: https://charts.external-secrets.io, name: external-secrets, version: 3.0.0}
+    values: |
+      serviceAccount:
+        name: external-secrets
+      serviceMonitor:
+        enabled: {{ .Values.serviceMonitors }}
+
+  - name: kyverno
+    wave: 0
+    namespace: kyverno
+    chart: {repo: https://kyverno.github.io/kyverno/, name: kyverno, version: 3.10.0}
+    values: |
+      config:
+        webhooks:
+          namespaceSelector:
+            matchExpressions:
+              - {key: kubernetes.io/metadata.name, operator: NotIn, values: [kube-system, kyverno, argocd]}
+      admissionController:
+        replicas: 2
+        serviceMonitor:
+          enabled: {{ .Values.serviceMonitors }}
+
+  - name: argo-rollouts
+    wave: 0
+    namespace: argo-rollouts
+    chart: {repo: https://argoproj.github.io/argo-helm, name: argo-rollouts, version: 2.44.2}
+    values: |
+      controller:
+        metrics:
+          enabled: {{ .Values.serviceMonitors }}
+          serviceMonitor:
+            enabled: {{ .Values.serviceMonitors }}
+
+  - name: karpenter
+    wave: 0
+    namespace: kube-system
+    chart: {repo: public.ecr.aws/karpenter, name: karpenter, version: 1.15.5}
+    values: |
+      settings:
+        clusterName: {{ .Values.cluster.name }}
+        interruptionQueue: {{ .Values.cluster.karpenterQueue }}
+      serviceAccount:
+        name: karpenter
+      controller:
+        resources:
+          requests: {cpu: 200m, memory: 512Mi}
+          limits: {memory: 512Mi}
+      serviceMonitor:
+        enabled: {{ .Values.serviceMonitors }}
+
+  - name: external-dns
+    wave: 0
+    namespace: external-dns
+    chart: {repo: https://kubernetes-sigs.github.io/external-dns/, name: external-dns, version: 1.24.0}
+    # Both environments share one zone. The owner ID and domain filter keep each one to its own records.
+    # The dot in txtPrefix keeps ownership records under the filter.
+    values: |
+      serviceAccount:
+        name: external-dns
+      provider:
+        name: aws
+      env:
+        - {name: AWS_REGION, value: {{ .Values.cluster.region }}}
+      sources: [ingress]
+      policy: sync
+      registry: txt
+      txtOwnerId: {{ .Values.cluster.name }}
+      txtPrefix: "%{record_type}-edns."
+      domainFilters: [{{ .Values.cluster.host }}]
+      {{- if eq .Values.cluster.env "prod" }}
+      excludeDomains: [staging.{{ .Values.cluster.domain }}]
+      {{- else }}
+      extraArgs: ["--aws-zone-match-parent"]
+      {{- end }}
+      serviceMonitor:
+        enabled: {{ .Values.serviceMonitors }}
+
+  # ---- wave 1: what needs wave 0
+  # after argo-rollouts: the chart grants access to Rollouts only if their CRD exists
+  - name: reloader
+    wave: 1
+    namespace: reloader
+    chart: {repo: https://stakater.github.io/stakater-charts, name: reloader, version: 2.2.21}
+    values: |
+      reloader:
+        isArgoRollouts: true
+        reloadStrategy: annotations
+        serviceMonitor:
+          enabled: {{ .Values.serviceMonitors }}
+  - name: storage
+    wave: 1
+    namespace: kube-system
+    path: gitops/platform/config
+    values: "part: storage"
+  - name: karpenter-nodes
+    wave: 1
+    namespace: kube-system
+    path: gitops/platform/config
+    values: "part: karpenter"
+  - name: secret-store
+    wave: 1
+    namespace: external-secrets
+    path: gitops/platform/config
+    values: "part: secretstore"
+  - name: policies
+    wave: 1
+    namespace: kyverno
+    path: gitops/platform/config
+    values: "part: policies"
+
+  # ---- wave 2: namespace app, network policies, the Ingress
+  - name: app-base
+    wave: 2
+    project: apps
+    namespace: app
+    path: gitops/apps/base
+    envFile: true
+    # the Rollouts controller owns the weights
+    ignoreDifferences:
+      - {group: networking.k8s.io, kind: Ingress, name: app, jsonPointers: [/metadata/annotations/alb.ingress.kubernetes.io~1actions.api]}
+
+  # ---- wave 3: the applications
+  - name: api
+    wave: 3
+    project: apps
+    namespace: app
+    path: gitops/apps/api
+    envFile: true
+    # the Rollouts controller adds a pod hash to these selectors
+    ignoreDifferences:
+      - {kind: Service, name: api-stable, jsonPointers: [/spec/selector/rollouts-pod-template-hash]}
+      - {kind: Service, name: api-canary, jsonPointers: [/spec/selector/rollouts-pod-template-hash]}
+  - name: frontend
+    wave: 3
+    project: apps
+    namespace: app
+    path: gitops/apps/frontend
+    envFile: true
