@@ -37,4 +37,4 @@ Worth knowing before copying this approach:
 
 ## Agents in operation
 
-Separate from the building, this repository has two agents of its own: an on-call agent that reads logs but writes no code, and a coding agent that writes code but reads no logs. The first has repaired staging twice; the second has had one live run: its change merged by itself and was tested on staging. Their limits are in the [runbooks](runbooks/README.md) and in [design decision 14](decisions.md#14-an-agent-on-call).
+Separate from the building, this repository has two agents of its own: an on-call agent that reads logs but writes no code, and a coding agent that writes code but reads no logs. The first has repaired staging twice; the second has had one live run: its change [went to production by itself](evidence/coding-agent.md). Their limits are in the [runbooks](runbooks/README.md) and in [design decision 14](decisions.md#14-an-agent-on-call).

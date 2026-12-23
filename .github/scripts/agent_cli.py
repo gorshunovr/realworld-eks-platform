@@ -154,6 +154,17 @@ def unlabel(number, label):
             raise
 
 
+def set_status(number, status):
+    """The issue's own status in GitHub ("In progress", "In review"); closing sets "Done".
+    Only for open issues: a status can reopen a closed one. The API is a preview, so a
+    failure is only noted."""
+    try:
+        now_is = (repo_api("PATCH", f"/issues/{number}", {"status": status}).get("status") or {}).get("name")
+        print(f"::notice::#{number}: status {now_is}" + ("" if now_is == status else f", not {status}"))
+    except (OSError, AttributeError) as error:
+        print(f"::warning::#{number}: status not set: {error}")
+
+
 def fence(text):
     """A code block: model text must not mention people or load remote images."""
     longest = max((len(run) for run in re.findall(r"~+", text)), default=0)
@@ -244,6 +255,8 @@ def gate():
     trace_env = environment or ("prod" if env("PROD_UP") == "true" else "staging" if staging.is_up() else "")
     # May this run name a database operation? Checked again before anything happens.
     ops = "true" if mode == "build" and not operations.forbidden(issue, owner_id, cutoff) else ""
+    if issue["state"] == "OPEN":
+        set_status(number, "In progress")
     output(go="true", mode=mode, issue=number, env=environment, trace_env=trace_env,
            bundles=" ".join(bundles), input=b64(text), ops=ops, cutoff=cutoff,
            good=task["good"] if task else "", bad=task["bad"] if task else "")

@@ -46,4 +46,3 @@ The delivery of a change is automated further than its development. Most of the 
 ## Application (inherited)
 - User names have no unique index in the database.
 - Some 422 answers show the text of a database error.
-- A negative `limit` in a list request is not capped.
