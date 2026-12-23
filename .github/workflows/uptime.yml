@@ -69,9 +69,11 @@ jobs:
           script: |
             const title = 'Reminder: prod is running and costs money';
             const body = `PROD_UP is true on ${new Date().toISOString().slice(0, 10)}. If it is no longer needed, destroy it (infra/env.sh) and set PROD_UP to false.`;
-            const {data} = await github.rest.issues.listForRepo({...context.repo, state: 'open', creator: 'github-actions[bot]', per_page: 100});
+            // timer.yml starts this every 10 minutes: at most one reminder in 7 days, also if it was closed.
+            const {data} = await github.rest.issues.listForRepo({...context.repo, state: 'all', creator: 'github-actions[bot]', sort: 'updated', per_page: 100});
             const issue = data.find(i => i.title === title);
-            if (issue) {
+            if (issue && Date.now() - Date.parse(issue.updated_at) < 7 * 86400e3) return;
+            if (issue?.state === 'open') {
               await github.rest.issues.createComment({...context.repo, issue_number: issue.number, body});
             } else {
               await github.rest.issues.create({...context.repo, title, body});
