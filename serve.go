@@ -95,6 +95,10 @@ func serve(ctx context.Context) error {
 	if common.JWTSecret == "" {
 		return errors.New("JWT_SECRET is not set")
 	}
+	// DRILL: the deployment does not have this setting, on purpose. See the pull request.
+	if os.Getenv("PUBLIC_URL") == "" {
+		return errors.New("PUBLIC_URL is not set")
+	}
 	if os.Getenv(gin.EnvGinMode) == "" {
 		gin.SetMode(gin.ReleaseMode)
 	}
