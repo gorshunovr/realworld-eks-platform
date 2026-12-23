@@ -1,7 +1,7 @@
 # Passwords are ephemeral and go only into write-only arguments, so they never
 # reach state or a plan. They are written when secret_version changes.
 ephemeral "random_password" "this" {
-  for_each = toset(["db-app", "valkey", "jwt", "grafana"])
+  for_each = toset(["db-app", "valkey", "jwt", "grafana", "grafana-viewer"])
   length   = 48
   special  = false
 }
@@ -9,7 +9,7 @@ ephemeral "random_password" "this" {
 resource "aws_secretsmanager_secret" "this" {
   #checkov:skip=CKV_AWS_149:AWS-managed key, so readers need no key permissions
   #checkov:skip=CKV2_AWS_57:Rotated by raising secret_version; RDS rotates the master password
-  for_each                = toset(["db-app", "db-master", "valkey", "jwt", "grafana"])
+  for_each                = toset(["db-app", "db-master", "valkey", "jwt", "grafana", "grafana-viewer"])
   name                    = "rwp/${var.env}/${each.key}"
   recovery_window_in_days = var.secret_recovery_days
 }
@@ -69,6 +69,16 @@ resource "aws_secretsmanager_secret_version" "grafana" {
   secret_string_wo = jsonencode({
     username = "admin"
     password = ephemeral.random_password.this["grafana"].result
+  })
+  secret_string_wo_version = var.secret_version
+}
+
+# The read-only login that may be given to other people.
+resource "aws_secretsmanager_secret_version" "grafana_viewer" {
+  secret_id = aws_secretsmanager_secret.this["grafana-viewer"].id
+  secret_string_wo = jsonencode({
+    username = "viewer"
+    password = ephemeral.random_password.this["grafana-viewer"].result
   })
   secret_string_wo_version = var.secret_version
 }
