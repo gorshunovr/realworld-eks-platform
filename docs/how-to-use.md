@@ -2,6 +2,8 @@
 
 For the owner and for anyone who takes it over. You work with **issues, labels and the Actions tab**. Agents and workflows do the rest.
 
+**Contents:** [the path of every change](#the-path-of-every-change) · [what do you want to do?](#what-do-you-want-to-do) · [labels](#labels) · [addresses](#addresses) · [logins and passwords](#logins-and-passwords) · [where to look](#where-to-look) · [when something breaks](#when-something-breaks) · [how to stop it](#how-to-stop-it) · [costs](#costs) · [taking it over](#taking-it-over) · [every process in detail](#every-process-in-detail)
+
 ## The path of every change
 
 ```mermaid
@@ -31,7 +33,64 @@ Nothing skips staging. Staging stops by itself when nothing needs it.
 | **Promote now, without the hour** | **Actions → Promote to prod → Run workflow**, then merge its pull request | The staging tests must still have passed |
 | **Change AWS resources** | Pull request in `infra/`, then approve the run in **Actions → Infra** | Staging gets the change when it is next built |
 
-Only the owner's labels and comments start an agent. Anyone else's are ignored, and an agent label set by someone else is removed.
+## Labels
+
+A label is an order only when **the owner** adds it, on an issue **the owner** opened. Text by anyone else never reaches a model, and an agent label added by someone else is removed.
+
+| Label | Who sets it | Meaning |
+|---|---|---|
+| `env:prod`, `env:staging` | you, before the agent label | The environment the issue is about. The agent's log is stored there, so it must be up. With staging down, use `env:prod` |
+| `agent:plan` | you | Read the issue and write a plan as a comment; change nothing |
+| `agent:build` | you, **last** | Write the change and open a pull request, or run the backup or restore you asked for |
+| `incident` | the workflow | Opened from an alert, closed when the alerts stop. A comment from you is enough to steer the on-call agent; `agent:build` is refused here |
+| `needs-human` | an agent or workflow | It stopped and waits for you. Your next comment on an incident removes it and starts the agent again |
+| `code-task` | the workflow | After a rollback: the task for the coding agent. Leave it alone |
+| `staging` | the workflow | The issue that shows the state of staging. Leave it alone |
+
+Adding `agent:build` starts one run. To start another, comment on the issue.
+
+## Addresses
+
+`<host>` is written down in the [runbooks](runbooks/README.md#at-3am); staging has its own.
+
+| What | Address |
+|---|---|
+| Site | `https://<host>/` |
+| API | `https://<host>/api/tags`; running version: `https://<host>/api/version` |
+| Grafana | `https://grafana.<host>/` |
+| ArgoCD | not public: see below, then `https://localhost:8443` |
+| Prometheus, Alertmanager | not public; use Grafana, or `kubectl -n monitoring port-forward svc/prometheus-operated 9090` (Alertmanager: `svc/alertmanager-operated 9093`) |
+| Workflows, start and approve | [Actions](https://github.com/gorshunovr/realworld-eks-platform/actions) |
+| Incidents | [open incidents](https://github.com/gorshunovr/realworld-eks-platform/issues?q=is%3Aopen+label%3Aincident), [waiting for you](https://github.com/gorshunovr/realworld-eks-platform/issues?q=is%3Aopen+label%3Aneeds-human) |
+| State of staging | [staging sessions](https://github.com/gorshunovr/realworld-eks-platform/issues?q=label%3Astaging) |
+| Variables, secrets, environments | Repository **Settings**, for administrators |
+
+## Logins and passwords
+
+No password is in this repository. Terraform creates them, AWS Secrets Manager keeps them, and you need the AWS role `rwp-deployer` ([signing in](../infra/bootstrap/README.md#signing-in)). `<env>` is `prod` or `staging`. Run these in your own terminal, not in a chat or a workflow:
+
+```sh
+export AWS_PROFILE=rwp-tf AWS_REGION=us-east-1
+
+# Grafana: user name and password
+aws secretsmanager get-secret-value --secret-id rwp/<env>/grafana --query SecretString --output text
+
+# The cluster. Only from an address in operator_cidrs
+aws eks update-kubeconfig --name rwp-<env>
+
+# ArgoCD: user "admin" and this password, at https://localhost:8443 while the second command runs
+kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d; echo
+kubectl -n argocd port-forward svc/argocd-server 8443:443
+```
+
+| Secret | Holds |
+|---|---|
+| `rwp/<env>/grafana` | Grafana login |
+| `rwp/<env>/db-app`, `rwp/<env>/db-master` | the application's database login; where the administrator's is. The database accepts connections only from the cluster |
+| `rwp/<env>/valkey`, `rwp/<env>/jwt` | cache password, key that signs user sessions |
+| GitHub: `ANTHROPIC_API_KEY` in `agent` and `coder` | the agents' keys. GitHub never shows them again; replace them under Settings → Environments |
+
+The site has no default user: register one on its *Sign up* page.
 
 ## Where to look
 
@@ -67,3 +126,20 @@ Production costs about $13 a day. Staging costs about $8.50 for a full day, and 
 1. Fork or copy the repository, then follow [`infra/bootstrap`](../infra/bootstrap/README.md) and [`.github/SETUP.md`](../.github/SETUP.md) for your account, domain and repository.
 2. The owner is the account that owns the repository; agents obey only that account. In an organization the owner is not a person, so change `repository_owner_id` in the workflows to the id of a person first.
 3. Read [known gaps](known-gaps.md) before using this for something real.
+
+## Every process in detail
+
+| Process | Described in |
+|---|---|
+| Set up GitHub: variables, secrets, environments, branch rules | [`.github/SETUP.md`](../.github/SETUP.md) |
+| The two agents, and what the coding agent may merge | [SETUP: two agents](../.github/SETUP.md#two-agents) |
+| Releases and promotion without a person, and what stops them | [SETUP: releases](../.github/SETUP.md#releases-without-a-person) |
+| Which Terraform changes wait for approval | [SETUP: Terraform](../.github/SETUP.md#terraform-that-applies-itself) |
+| Incidents, what the on-call agent may do, stopping it | [runbooks](runbooks/README.md) |
+| Backup and restore | [backup runbook](runbooks/backup.md) |
+| Building or removing an environment from a laptop | [README: setup](../README.md) |
+| AWS identities and signing in | [`infra/bootstrap`](../infra/bootstrap/README.md) |
+| Why it is built this way | [design decisions](decisions.md) |
+| Names and interfaces between the parts | [contract](../agents/CONTRACT.md) |
+| How agents built it | [how agents built this](how-agents-built-this.md) |
+| What was tested, with results | [evidence](evidence) |

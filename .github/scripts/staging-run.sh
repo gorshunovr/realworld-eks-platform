@@ -70,7 +70,7 @@ allow() {
   return 1
 }
 
-# shellcheck disable=SC2329 # the trap runs it
+# shellcheck disable=SC2317,SC2329 # the trap runs it
 close_access() {
   local status=$?
   if exists; then
@@ -98,7 +98,7 @@ wait_for() { # <minutes> <what> <command that prints what is missing>
   return 1
 }
 
-# shellcheck disable=SC2329 # wait_for runs it
+# shellcheck disable=SC2317,SC2329 # wait_for runs it
 unhealthy() {
   kubectl --request-timeout=15s -n argocd get applications.argoproj.io -o json | jq -r '
     if (.items | map(.metadata.name) | contains(["api", "frontend", "rwp-staging"])) then
@@ -106,7 +106,7 @@ unhealthy() {
     else "the first applications" end'
 }
 
-# shellcheck disable=SC2329 # wait_for runs it
+# shellcheck disable=SC2317,SC2329 # wait_for runs it
 firing() { curl -fsS -m 10 localhost:19093/api/v2/alerts | jq -r '[.[].labels | select(.severity == "critical") | .alertname] | join(" ")'; }
 
 if [ "$action" = down ]; then
