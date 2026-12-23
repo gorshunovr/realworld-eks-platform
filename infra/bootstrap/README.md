@@ -8,7 +8,7 @@ Applied once, by hand, with the account's root user, because nothing else existe
 | `rwp-deployer` | the operator, with MFA | build environments |
 | `rwp-ci-push` | workflows on `main` | push images |
 | `rwp-ci-plan` | pull requests from this repo, `main` | read-only, for Terraform plans; can't read log contents |
-| `rwp-ci-apply` | jobs in the `infra-*` GitHub environments | build environments |
+| `rwp-ci-apply` | jobs in the GitHub environments `infra-staging` and `infra-prod` | build environments |
 | `rwp-ci-staging` | jobs in the GitHub environment `staging-lifecycle` | build and remove staging without a click; prod, its state, its DNS names and the image repositories are denied |
 
 The deployer can create IAM roles only if they are named `rwp-staging-*` or `rwp-prod-*` and carry the `rwp-boundary` permissions boundary. The boundary stops those roles from changing IAM, reading Terraform state or assuming the roles above, so the deployer can't be used to create an administrator.

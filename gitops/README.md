@@ -19,7 +19,7 @@
 **ArgoCD does not manage itself.** Terraform owns its Helm release, and a second owner would fight it. Git owns only the health-check key.
 
 ## How a digest moves
-CI writes `image.digest` in `apps/<app>/envs/staging.yaml`. A promotion pull request copies it to `prod.yaml`. ArgoCD then:
+CI writes `image.digest` in `apps/<app>/envs/staging.yaml`. A promotion pull request copies it, with the chart versions, to prod. ArgoCD then:
 1. reads the master credentials (`db-migrate`, a PreSync hook) and runs `api migrate`;
 2. rolls `api` out as a canary (10, 50, 100 %) and `frontend` as a rolling update;
 3. Kyverno admits the pods only if the image is referenced by digest and signed by `build.yml` on `main`.
@@ -38,7 +38,7 @@ Create it in Terraform with the cluster secret's label and annotations, then add
 `platform/monitoring` holds the dashboards, alert rules, log shipping and the alert bridge; the charts are in `platform/values.yaml`. The bridge appears once the cluster secret has the annotation `incidents_bucket`. Every alert links to a page in `docs/runbooks`.
 
 ## Before destroying an environment
-Delete the root and `rwp-<env>` Applications and wait, so the ALB, DNS records and Karpenter nodes are removed while their controllers still run.
+The ALB, DNS records, volumes and Karpenter nodes must go while their controllers still run. `infra/env.sh <env> destroy` does this: see [build and destroy](../infra/README.md#build-and-destroy).
 
 ## Check
 `gitops/validate.sh` renders both environments with fake facts and runs kubeconform, the Kyverno tests and trivy. Signature verification itself can only be tested on a cluster.

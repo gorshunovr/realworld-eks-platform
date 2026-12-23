@@ -1,8 +1,8 @@
 name: Uptime
 
 # A free outside view of prod: one issue while it is down, and a weekly
-# reminder that it is running and costs money. GitHub may delay schedules, and
-# turns them off after 60 days without repository activity.
+# reminder that it is running and costs money. GitHub never ran the
+# schedule in this fork, so timer.yml starts it.
 on:
   schedule:
     - cron: "7-59/15 * * * *"
