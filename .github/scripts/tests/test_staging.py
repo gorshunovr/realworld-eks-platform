@@ -22,7 +22,7 @@ def session(phase="up", mode="auto", minutes=100, commit=A):
 
 def facts(**changed):
     return {"commit": B, "committed": ago(90), "differs": True, "testable": True, "verified": None,
-            "working": False, "incident": False, **changed}
+            "working": [], "incident": False, **changed}
 
 
 def tested(state="success", minutes=60):
@@ -36,7 +36,7 @@ class AutomaticTest(unittest.TestCase):
     def test_start(self):
         self.assertEqual(self.do(None), "up")
         self.assertEqual(self.do(session("down")), "up")
-        for changed in ({"differs": False}, {"testable": False}, {"working": True}, {"verified": tested()},
+        for changed in ({"differs": False}, {"testable": False}, {"working": ["a build"]}, {"verified": tested()},
                         {"verified": tested("failure")}):
             self.assertEqual(self.do(None, **changed), "", changed)
         # one try per version, also after a person stopped it
@@ -44,7 +44,7 @@ class AutomaticTest(unittest.TestCase):
         self.assertEqual(self.do(session("failed")), "")
 
     def test_stays_while_used(self):
-        for changed in ({"working": True}, {"incident": True}, {}, {"verified": tested()},
+        for changed in ({"working": ["an agent"]}, {"incident": True}, {}, {"verified": tested()},
                         {"differs": False, "verified": tested(minutes=10)}):
             self.assertEqual(self.do(session(), **changed), "", changed)
         self.assertEqual(self.do(session(minutes=10), differs=False), "")
@@ -68,6 +68,9 @@ class ByHandTest(unittest.TestCase):
                                       ("down", session(), "down"), ("down", None, "down"),
                                       ("down", session("starting"), "refuse"), ("up", session("stopping"), "refuse")):
             self.assertEqual(staging.by_hand(action, state)[0], wanted, (action, state))
+        do, why = staging.by_hand("down", session(), ["an agent", "a build"])
+        self.assertEqual(do, "refuse")
+        self.assertIn("an agent and a build is running", why)
 
 
 class ParseTest(unittest.TestCase):
@@ -78,6 +81,9 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(staging.parse([self.issue()])["phase"], "up")
         self.assertEqual(staging.parse([self.issue(state="closed")])["phase"], "down")
         self.assertEqual(staging.parse([self.issue(4), self.issue(6, phase="starting")])["phase"], "starting")
+        explained = {**self.issue(), "body": staging.body("up", "auto", A, NOW, "an incident is open")}
+        self.assertEqual(staging.parse([explained])["at"], NOW)
+        self.assertIn("No: an incident is open", explained["body"])
         self.assertIsNone(staging.parse([self.issue(user=1)]))
         self.assertIsNone(staging.parse([{**self.issue(), "body": "text"}]))
 

@@ -98,7 +98,7 @@ The longer reasoning is in [`docs/decisions.md`](docs/decisions.md). In short:
 | Four small Terraform states per environment | Small blast radius, fast plans | Layers must be applied in order |
 | EKS Pod Identity instead of IRSA | Same least privilege per pod, no OIDC provider per cluster, trust policies don't name clusters | EKS only |
 | ArgoCD pulls; CI never touches the production cluster | No credentials for it outside the cluster; Git is the record of what runs | CI must learn the result indirectly |
-| Staging exists only while it is used | It costs money only when a change needs testing | A change waits about 75 minutes for it, and GitHub needs administrator access to the staging cluster |
+| Staging exists only while it is used | It costs money only when a change needs testing | A change waits about 40 minutes for it, and GitHub needs administrator access to the staging cluster |
 | Images by digest, signed, checked at admission | What was tested is exactly what runs | Kyverno is in the path of every pod start |
 | Canary on the API with automatic abort | A bad release meets 10% of requests, then stops | Needs traffic to judge; the frontend uses a plain rolling update |
 | One NAT per zone in production, one in staging | Losing a zone doesn't cut the others off | Three gateways cost three times as much |
