@@ -39,3 +39,13 @@ results.sarif
 
 bak.*
 tmp/
+
+# Terraform
+.terraform/
+*.tfstate*
+*.tfplan
+*.auto.tfvars
+
+# Local agent settings
+.claude/settings.local.json
+.claude/worktrees/
