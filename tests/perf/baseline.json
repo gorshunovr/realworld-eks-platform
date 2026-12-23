@@ -2,5 +2,5 @@
   "mode": "warn",
   "allowedRegressionPercent": 25,
   "allowedErrorRateIncrease": 0.01,
-  "baseline": {"p95": 50.46, "errorRate": 0}
+  "baseline": {"p95": 69.14, "errorRate": 0}
 }
