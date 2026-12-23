@@ -6,16 +6,17 @@
 | `build.yml` | app changes on `main` | build, scan, push, sign, write the digests to staging |
 | `staging-verify.yml` | digest or staging chart version commit | waits for ArgoCD, then Playwright and k6 against staging, status `staging-verified` |
 | `promote.yml` | hourly, manual | pull request copying verified digests and chart versions to prod |
+| `staging.yml` | by hand, and from `timer.yml` | builds staging when a new version waits for its tests, removes it when nothing needs it |
 | `infra.yml` | `infra/` pull requests, merges, manual | plan; apply `network`, `cluster`, `data`: safe plans alone, others after approval |
 | `uptime.yml` | every 15 minutes, weekly | issue while prod is down; cost reminder |
-| `timer.yml` | started once by hand, then every 10 minutes | starts `incidents.yml`, `uptime.yml` and the automatic `promote.yml` where GitHub's own schedules don't run, as in this fork |
+| `timer.yml` | started once by hand, then every 10 minutes | starts `incidents.yml`, `uptime.yml`, the automatic `promote.yml` and `staging.yml` where GitHub's own schedules don't run, as in this fork |
 | `spec.yml` | weekly | API spec against upstream HEAD |
 
 `build.yml` must keep its name and path: they are the signing identity Kyverno checks.
 
 ## Repository settings
 
-**Variables:** `AWS_REGION`, `ECR_REGISTRY`, `ROLE_PUSH`, `ROLE_PLAN`, `ROLE_APPLY`, `DOMAIN` (prod host; staging is `staging.` in front), `STAGING_UP`, `PROD_UP`, `AGENT_ENABLED` (`true` lets the agent run), `AGENT_ACT_ENVS` (where it may act alone, for example `staging prod`; elsewhere it only comments a plan), `TIMER` (`true` keeps `timer.yml` going), `RESTORE_ENVS` (where a restore you ask for may run, for example `staging`; empty = nowhere, `docs/runbooks/backup.md`).
+**Variables:** `AWS_REGION`, `ECR_REGISTRY`, `ROLE_PUSH`, `ROLE_PLAN`, `ROLE_APPLY`, `ROLE_STAGING` (empty = `staging.yml` does nothing), `DOMAIN` (prod host; staging is `staging.` in front), `STAGING_UP`, `PROD_UP`, `AGENT_ENABLED` (`true` lets the agent run), `AGENT_ACT_ENVS` (where it may act alone, for example `staging prod`; elsewhere it only comments a plan), `TIMER` (`true` keeps `timer.yml` going), `RESTORE_ENVS` (where a restore you ask for may run, for example `staging`; empty = nowhere, `docs/runbooks/backup.md`).
 
 **Repository secret:** `AWS_ACCOUNT_ID`, only so that GitHub hides it in logs.
 
@@ -26,6 +27,7 @@
 | `release` | `DEPLOY_KEY`: private half of a deploy key with write access | none |
 | `infra-staging`, `infra-prod` | `OPERATOR_CIDRS`, a JSON list of CIDRs | **none** (see below) |
 | `infra-approval` | none | yourself |
+| `staging-lifecycle` | `OPERATOR_CIDRS` | none |
 | `agent` | `ANTHROPIC_API_KEY` (on-call agent and plans) | none |
 | `coder` | `ANTHROPIC_API_KEY` (every run that can write code) | none |
 | `timer` | none; a wait timer of 10 minutes | none |
@@ -52,15 +54,15 @@ To switch over, in this order: create `infra-approval` with yourself as reviewer
 
 ## Releases without a person
 
-Renovate pull request (all update types, majors one each, at least 3 days after the release) → required checks → Renovate merges it → staging → `staging-verify.yml` → a soak of `PROMOTE_SOAK_MINUTES` (default 60) with no incident → `promote.yml` opens the promotion, which merges when its checks pass.
+Renovate pull request (all update types, majors one each, at least 3 days after the release) → required checks → Renovate merges it → staging → `staging-verify.yml` → a soak of `PROMOTE_SOAK_MINUTES` (default 60) with no incident → `promote.yml` opens the promotion, which merges when its checks pass. Staging starts and stops for this by itself (`staging.yml`).
 
 Set up once:
 1. Install the [Renovate app](https://github.com/apps/renovate) for this repository only.
-2. Settings → General → Pull Requests: **Allow auto-merge** and **Allow squash merging**.
+2. Settings → General → Pull Requests: **Allow squash merging**.
 3. Keep the ruleset as it is, with **no required approvals** (else nothing merges by itself). Do not add Renovate to the bypass list.
-4. Keep staging up (`STAGING_UP`): with staging down nothing is verified, so nothing reaches prod.
+4. Set the variable `ROLE_STAGING`: without staging nothing is verified, so nothing reaches prod.
 
-Renovate merges only its own pull requests (it is built into the app); `promote.yml` enables auto-merge only on the pull request it opened itself.
+Renovate merges only its own pull requests (it is built into the app); `promote.yml` merges only the pull request it opened itself.
 
 **What goes to prod alone:** changes whose every commit is a merged pull request of the Renovate app (numeric id in `promote_gate.py`). Anything else waits for **Run workflow** on `promote.yml`, unless the repository variable `AUTO_PROMOTE` is `true`.
 

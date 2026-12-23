@@ -30,6 +30,7 @@ import handoff  # noqa: E402
 import incidents  # noqa: E402
 import operations  # noqa: E402
 import promote_gate  # noqa: E402
+import staging  # noqa: E402
 from redact import findings  # noqa: E402
 
 POLICY = json.loads((ROOT / ".github/scripts/agent-policy.json").read_text())
@@ -240,7 +241,7 @@ def gate():
                 item is issue or item["body"].startswith(incidents.ALERT)):
             bundles += [k for k in gate_filter.bundle_keys(item["body"]) if k.split("/")[1] == environment]
     bundles = bundles[:1] + bundles[1:][-3:]
-    trace_env = environment or ("prod" if env("PROD_UP") == "true" else "staging" if env("STAGING_UP") == "true" else "")
+    trace_env = environment or ("prod" if env("PROD_UP") == "true" else "staging" if staging.is_up() else "")
     # May this run name a database operation? Checked again before anything happens.
     ops = "true" if mode == "build" and not operations.forbidden(issue, owner_id, cutoff) else ""
     output(go="true", mode=mode, issue=number, env=environment, trace_env=trace_env,
@@ -344,7 +345,7 @@ def op_start():
     issue = fetch_issue(number)
     try:
         decision = operations.parse(base64.b64decode(env("OPERATION")).decode(errors="replace"), moment)
-        up = [e for e, on in (("staging", env("STAGING_UP")), ("prod", env("PROD_UP"))) if on == "true"]
+        up = [e for e, on in (("staging", staging.is_up()), ("prod", env("PROD_UP") == "true")) if on]
         operations.check(decision, issue, owner_id, env("CUTOFF"), up, env("RESTORE_ENVS").split())
         environment = decision["env"]
         if decision["source"] == "point-in-time":

@@ -30,7 +30,8 @@ jobs:
     timeout-minutes: 10
     environment: release
     permissions:
-      contents: write # to let GitHub merge the promotion when its checks pass
+      checks: read
+      contents: write # merge the promotion when its checks passed
       issues: read
       statuses: read
       pull-requests: write
@@ -50,13 +51,9 @@ jobs:
           AUTO_PROMOTE: ${{ vars.AUTO_PROMOTE }}
           SOAK_MINUTES: ${{ vars.PROMOTE_SOAK_MINUTES }}
         run: python3 -I -B .github/scripts/promote_gate.py decide
-      - name: Refuse, and stop a waiting promotion from merging
+      - name: Refuse
         if: steps.gate.outputs.decision == 'blocked'
-        run: |
-          gh api "repos/$REPO/pulls?state=open&per_page=100" \
-            --jq '.[] | select(.head.ref | startswith("promote/")) | select(.auto_merge != null) | .number' |
-            while read -r number; do gh pr merge "$number" --repo "$REPO" --disable-auto; done
-          [ "$AUTOMATIC" = true ] || exit 1
+        run: '[ "$AUTOMATIC" = true ] || exit 1'
       - name: Open the pull request
         if: steps.gate.outputs.decision == 'go'
         env:
@@ -91,9 +88,12 @@ jobs:
             git commit -q --allow-empty -m "ci: run the required checks"
             git push -q origin "$branch"
           fi
-          # Only the automatic run merges by itself, only this pull request, only at this commit.
-          if [ "$AUTOMATIC" = true ]; then
-            state=$(gh api "repos/$REPO/pulls/$number" --jq '"\(.auto_merge != null) \(.head.sha)"')
-            [ "${state%% *}" = true ] ||
-              gh pr merge "$number" --repo "$REPO" --auto --squash --match-head-commit "${state#* }"
-          fi
+          # Only the automatic run merges by itself, only this pull request, only at the commit
+          # whose required checks passed. Checks still running: the next tick, 10 minutes later.
+          [ "$AUTOMATIC" = true ] || exit 0
+          head=$(gh api "repos/$REPO/pulls/$number" --jq .head.sha)
+          gh api "repos/$REPO/commits/$head/check-runs?per_page=100" >"$RUNNER_TEMP/checks.json"
+          state=$(python3 -I -B .github/scripts/merge_gate.py checks "$RUNNER_TEMP/checks.json")
+          echo "::notice::promotion #$number: checks $state"
+          [ "$state" = success ] || exit 0
+          gh api -X PUT "repos/$REPO/pulls/$number/merge" -f sha="$head" -f merge_method=squash --jq .message
