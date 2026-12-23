@@ -51,6 +51,7 @@ EKS 1.36, amd64 only: the organization policy allows only `t2`, `t3` and `t3a` i
 | `rwp/<env>/valkey` | `addr`, `password` |
 | `rwp/<env>/jwt` | `secret` |
 | `rwp/<env>/grafana` | `username`, `password` |
+| `rwp/<env>/grafana-viewer` | `username`, `password`, read-only |
 
 - Sizes: staging has 1 NAT, 3 `t3a.medium` nodes, single-AZ `db.t4g.micro`, 1 cache node. Prod has 3 NATs, 4 `t3a.medium` nodes, Multi-AZ `db.t4g.small`, 2 cache nodes. Karpenter: `t3a.medium` or `t3.medium`, Spot first, at most 16 vCPU.
 - `cluster` creates one DNS-validated ACM certificate for `<host>` and `grafana.<host>`; the load balancer controller finds it by host name.
