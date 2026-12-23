@@ -39,6 +39,7 @@ spec:
               karpenterQueue: {{ .metadata.annotations.karpenter_queue | quote }}
               backupBucket: {{ .metadata.annotations.backup_bucket | quote }}
               lokiBucket: {{ .metadata.annotations.loki_bucket | quote }}
+              incidentsBucket: {{ index .metadata.annotations "incidents_bucket" | default "" | quote }}
               dbMasterSecretArn: {{ .metadata.annotations.db_master_secret_arn | quote }}
       destination:
         server: https://kubernetes.default.svc

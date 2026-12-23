@@ -30,6 +30,10 @@ variable "backup_bucket" {
   type = string
 }
 
+variable "incidents_bucket" {
+  type = string
+}
+
 variable "karpenter_node_role" {
   type = string
 }

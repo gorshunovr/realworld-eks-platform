@@ -31,6 +31,10 @@ output "backup_bucket" {
   value = aws_s3_bucket.this["backup"].bucket
 }
 
+output "incidents_bucket" {
+  value = aws_s3_bucket.this["incidents"].bucket
+}
+
 output "certificate_arn" {
   value = aws_acm_certificate_validation.this.certificate_arn
 }

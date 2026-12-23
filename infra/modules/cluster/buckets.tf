@@ -2,6 +2,8 @@ locals {
   buckets = {
     loki   = { expire_days = var.log_retention_days }
     backup = { expire_days = var.backup_retention_days }
+    # redacted evidence bundles for alerts; index/ holds only names, for incidents.yml
+    incidents = { expire_days = 30 }
   }
 }
 
@@ -65,12 +67,14 @@ data "aws_iam_policy_document" "bucket" {
       values   = ["false"]
     }
   }
-  # Pull requests can use this role. It may read settings, never dumps or logs.
+  # Pull requests can use this role. It may read settings, never dumps, logs or evidence.
+  # In the incidents bucket it may read the index objects, which hold no evidence.
   statement {
-    sid       = "DenyDataToCiPlan"
-    effect    = "Deny"
-    actions   = ["s3:GetObject*"]
-    resources = ["${aws_s3_bucket.this[each.key].arn}/*"]
+    sid           = "DenyDataToCiPlan"
+    effect        = "Deny"
+    actions       = ["s3:GetObject*"]
+    resources     = each.key == "incidents" ? null : ["${aws_s3_bucket.this[each.key].arn}/*"]
+    not_resources = each.key == "incidents" ? [aws_s3_bucket.this[each.key].arn, "${aws_s3_bucket.this[each.key].arn}/index/*"] : null
     principals {
       type        = "AWS"
       identifiers = ["${local.iam_arn}:role/rwp-ci-plan"]

@@ -33,6 +33,7 @@ cluster:
   karpenterQueue: rwp-$env-karpenter
   backupBucket: rwp-$env-backup-x
   lokiBucket: rwp-$env-loki-x
+  incidentsBucket: rwp-$env-incidents-x
   dbMasterSecretArn: arn:aws:secretsmanager:us-east-1:000000000000:secret:rds!db-x
 EOF
 }

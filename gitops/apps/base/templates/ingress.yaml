@@ -6,6 +6,8 @@ metadata:
   annotations:
     # The ALB gets an address only once the Services exist (wave 3); do not wait for it here.
     argocd.argoproj.io/ignore-healthcheck: "true"
+    # One ALB for this Ingress and Grafana's below. Changing the group name replaces the ALB.
+    alb.ingress.kubernetes.io/group.name: {{ .Values.cluster.name }}
     alb.ingress.kubernetes.io/scheme: internet-facing
     alb.ingress.kubernetes.io/target-type: ip
     alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80},{"HTTPS":443}]'
@@ -32,3 +34,31 @@ spec:
           - path: /
             pathType: Prefix
             backend: {service: {name: frontend, port: {number: 8080}}}
+---
+# Grafana on the same ALB. It lives here, not in the monitoring Applications, so that
+# deleting app-base removes every Ingress and the ALB goes away (infra/env.sh).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: grafana
+  namespace: monitoring
+  annotations:
+    argocd.argoproj.io/ignore-healthcheck: "true"
+    alb.ingress.kubernetes.io/group.name: {{ .Values.cluster.name }}
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80},{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/ssl-policy: ELBSecurityPolicy-TLS13-1-2-2021-06
+    alb.ingress.kubernetes.io/healthcheck-path: /api/health
+spec:
+  ingressClassName: alb
+  tls:
+    - hosts: [grafana.{{ .Values.cluster.host }}]
+  rules:
+    - host: grafana.{{ .Values.cluster.host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: grafana, port: {number: 80}}}

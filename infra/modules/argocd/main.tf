@@ -53,6 +53,7 @@ resource "kubernetes_secret_v1" "in_cluster" {
       host                = var.host
       loki_bucket         = var.loki_bucket
       backup_bucket       = var.backup_bucket
+      incidents_bucket    = var.incidents_bucket
       karpenter_node_role = var.karpenter_node_role
       karpenter_queue     = var.karpenter_queue
 
