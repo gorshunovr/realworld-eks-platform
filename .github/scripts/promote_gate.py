@@ -223,7 +223,7 @@ def main_decide():
     commit = git(repo, "log", "-1", "--format=%H", "--", *STAGING_FILES).strip()
     statuses = repo_api("GET", f"/commits/{commit}/statuses?per_page=100")  # newest first
     latest = next((s for s in statuses if s["context"] == "staging-verified"), None)
-    manual = env("GITHUB_EVENT_NAME") == "workflow_dispatch"
+    manual = env("AUTOMATIC") != "true"
     facts = {
         "differs": any(differs(repo)), "manual": manual,
         "verified": latest and {"state": latest["state"], "login": latest["creator"]["login"],

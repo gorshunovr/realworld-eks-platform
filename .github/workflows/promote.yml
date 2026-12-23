@@ -3,12 +3,17 @@ name: Promote to prod
 # Opens a pull request that copies what staging verified (image digests and chart
 # versions) to prod. .github/scripts/promote_gate.py decides:
 #   by hand (Run workflow)  needs staging-verified; you merge the pull request
-#   on the schedule         also a soak time, no incident, no rollback waiting, and only
+#   automatic               (the schedule, or timer.yml) also a soak time, no incident, no rollback waiting, and only
 #                           dependency updates unless AUTO_PROMOTE is true; merges itself
 # A pull request opened with GITHUB_TOKEN starts no workflows, so after opening it we
 # push an empty commit with the deploy key: that runs the required checks.
 on:
   workflow_dispatch:
+    inputs:
+      automatic:
+        description: Follow the stricter rules of the schedule (timer.yml sets this)
+        type: boolean
+        default: false
   schedule:
     - cron: "23 * * * *"
 
@@ -32,6 +37,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
+      AUTOMATIC: ${{ github.event_name == 'schedule' || inputs.automatic }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked]
         with:
@@ -50,7 +56,7 @@ jobs:
           gh api "repos/$REPO/pulls?state=open&per_page=100" \
             --jq '.[] | select(.head.ref | startswith("promote/")) | select(.auto_merge != null) | .number' |
             while read -r number; do gh pr merge "$number" --repo "$REPO" --disable-auto; done
-          [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] || exit 1
+          [ "$AUTOMATIC" = true ] || exit 1
       - name: Open the pull request
         if: steps.gate.outputs.decision == 'go'
         env:
@@ -85,8 +91,8 @@ jobs:
             git commit -q --allow-empty -m "ci: run the required checks"
             git push -q origin "$branch"
           fi
-          # Only the scheduled run merges by itself, only this pull request, only at this commit.
-          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+          # Only the automatic run merges by itself, only this pull request, only at this commit.
+          if [ "$AUTOMATIC" = true ]; then
             state=$(gh api "repos/$REPO/pulls/$number" --jq '"\(.auto_merge != null) \(.head.sha)"')
             [ "${state%% *}" = true ] ||
               gh pr merge "$number" --repo "$REPO" --auto --squash --match-head-commit "${state#* }"

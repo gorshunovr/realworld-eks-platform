@@ -8,7 +8,7 @@
 | `promote.yml` | hourly, manual | pull request copying verified digests and chart versions to prod |
 | `infra.yml` | `infra/` pull requests, merges, manual | plan; apply `network`, `cluster`, `data`: safe plans alone, others after approval |
 | `uptime.yml` | every 15 minutes, weekly | issue while prod is down; cost reminder |
-| `timer.yml` | started once by hand, then every 10 minutes | starts `incidents.yml` and `uptime.yml` where GitHub's own schedules don't run, as in this fork |
+| `timer.yml` | started once by hand, then every 10 minutes | starts `incidents.yml`, `uptime.yml` and the automatic `promote.yml` where GitHub's own schedules don't run, as in this fork |
 | `spec.yml` | weekly | API spec against upstream HEAD |
 
 `build.yml` must keep its name and path: they are the signing identity Kyverno checks.

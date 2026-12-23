@@ -20,6 +20,9 @@ metadata:
     argocd.argoproj.io/sync-wave: {{ .wave | quote }}
   finalizers:
     - resources-finalizer.argocd.argoproj.io
+    {{- with .finalizers }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
 spec:
   project: {{ .project | default "platform" }}
   source:
