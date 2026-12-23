@@ -1,0 +1,3 @@
+cluster: {}
+vpcCidr: "" # set per environment
+accessLogsBucket: "" # optional ALB access logs; the bucket needs the log delivery policy

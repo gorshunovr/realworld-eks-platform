@@ -1,0 +1,62 @@
+{{- $vpc := required "vpcCidr" .Values.vpcCidr }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: app}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# api, the migration job and the backup may resolve names and reach PostgreSQL.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: database-clients, namespace: app}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app.kubernetes.io/name, operator: In, values: [api, api-migrate, db-backup]}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - to: [{ipBlock: {cidr: {{ $vpc }}}}]
+      ports: [{port: 5432, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: api, namespace: app}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: api}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ipBlock: {cidr: {{ $vpc }}}}] # the ALB
+      ports: [{port: 8080, protocol: TCP}]
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}}]
+      ports: [{port: 9090, protocol: TCP}]
+  egress:
+    - to: [{ipBlock: {cidr: {{ $vpc }}}}]
+      ports: [{port: 6379, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: frontend, namespace: app}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: frontend}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ipBlock: {cidr: {{ $vpc }}}}] # the ALB
+      ports: [{port: 8080, protocol: TCP}]
+---
+# The backup also needs S3 and the Pod Identity agent (a link-local address on the node).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: db-backup-s3, namespace: app}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: db-backup}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{ipBlock: {cidr: 169.254.170.23/32}}]
+      ports: [{port: 80, protocol: TCP}]
+    - to: [{ipBlock: {cidr: 0.0.0.0/0}}]
+      ports: [{port: 443, protocol: TCP}]

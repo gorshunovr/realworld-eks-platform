@@ -1,0 +1,35 @@
+{{- if .Values.analysis.enabled }}
+{{- $sel := `namespace="app",pod=~"api-{{args.hash}}-.*",route!~"/healthz|/readyz"` }}
+# Looks at the canary pods only. No traffic gives an empty result or NaN, which passes.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata: {name: api-health}
+spec:
+  args:
+    - name: hash
+  metrics:
+    - name: error-rate
+      initialDelay: 1m
+      interval: 1m
+      count: 3
+      failureLimit: 1
+      successCondition: len(result) == 0 || isNaN(result[0]) || result[0] <= {{ .Values.analysis.maxErrorRate }}
+      provider:
+        prometheus:
+          address: {{ .Values.analysis.prometheusAddress }}
+          query: |
+            (sum(rate(http_requests_total{ {{- $sel }},status=~"5.."}[2m])) or vector(0))
+            /
+            sum(rate(http_requests_total{ {{- $sel }}}[2m]))
+    - name: p95-latency
+      initialDelay: 1m
+      interval: 1m
+      count: 3
+      failureLimit: 1
+      successCondition: len(result) == 0 || isNaN(result[0]) || result[0] <= {{ .Values.analysis.maxP95Seconds }}
+      provider:
+        prometheus:
+          address: {{ .Values.analysis.prometheusAddress }}
+          query: |
+            histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{ {{- $sel }}}[2m])))
+{{- end }}
