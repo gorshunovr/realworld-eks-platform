@@ -25,6 +25,14 @@
 | `release` | `DEPLOY_KEY`: private half of a deploy key with write access | none |
 | `infra-staging`, `infra-prod` | `OPERATOR_CIDRS`, a JSON list of CIDRs | **none** (see below) |
 | `infra-approval` | none | yourself |
+| `agent` | `ANTHROPIC_API_KEY` (on-call agent and plans) | none |
+| `coder` | `ANTHROPIC_API_KEY` (every run that can write code) | none |
+
+## Two agents
+
+The **on-call agent** reads logs and evidence and may only pick from the fixed menu; it writes no code. The **coding agent** (label `agent:build` on your own issue, or a task after a rollback) writes code and reads no logs, bundles or on-call text: its job runs in `coder`, whose only AWS role (`rwp-<env>-trace-writer`) can store a trace and read nothing. After a rollback, `incidents.yml` opens a `code-task` issue made only of checked values (`handoff.py`) and starts one run.
+
+Its pull request merges by itself when `merge_gate.py` allows every path (application code without schema files, `frontend/src`, new test files, docs without runbooks) and the five checks pass; anything else waits for you. To promote such a fix to prod without a click, set `AUTO_PROMOTE`. A rollback stops holding automatic promotion once its incident is closed and the merged fix of its task is in what staging runs.
 
 ### Terraform that applies itself
 
@@ -54,7 +62,7 @@ Renovate merges only its own pull requests (it is built into the app); `promote.
 
 **What goes to prod alone:** changes whose every commit is a merged pull request of the Renovate app (numeric id in `promote_gate.py`). Anything else waits for **Run workflow** on `promote.yml`, unless the repository variable `AUTO_PROMOTE` is `true`.
 
-**What stops it:** an open incident, a staging incident since the verification, or a rollback by the agent. After a rollback, run `promote.yml` by hand once (merge its pull request); automatic promotion then resumes.
+**What stops it:** an open incident, a staging incident since the verification, or a rollback by the agent. After a rollback, run `promote.yml` by hand once (merge its pull request), or see "Two agents" below; automatic promotion then resumes.
 
 ## k6 baseline
 

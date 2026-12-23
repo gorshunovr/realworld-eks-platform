@@ -26,6 +26,7 @@ sys.path[:0] = [str(ROOT / ".github/scripts"), str(ROOT / "gitops/platform/monit
 
 import actions  # noqa: E402
 import gate_filter  # noqa: E402
+import handoff  # noqa: E402
 import incidents  # noqa: E402
 import operations  # noqa: E402
 import promote_gate  # noqa: E402
@@ -201,9 +202,19 @@ def gate():
     if not mode:
         return note(f"not started: {why}")
     environment = gate_filter.incident_env(issue, owner_id, cutoff) or ""
+    task = None
+    if gate_filter.code_task(issue):
+        # At most one run per task; its values are checked again, and only they are used.
+        if any(gate_filter.is_bot(c["author"]) and c["body"].startswith(handoff.STARTED) for c in issue["comments"]):
+            return note("this coding task already had its run")
+        try:
+            task = handoff.parse(issue["body"], ROOT)
+        except handoff.Refused as refused:
+            comment(number, f"<!-- rwp-agent:refused -->\nNot started: {refused}.")
+            return note(str(refused))
     if name == "workflow_dispatch":
         # The dispatch input picks the concurrency group, so it must be the issue's.
-        if inputs.get("environment") != environment:
+        if inputs.get("environment") != ("code" if task else environment):
             sys.exit("the environment input does not match the issue")
         if gate_filter.blocked(issue, owner_id):
             return note("handed over; waiting for the owner's comment")
@@ -214,13 +225,17 @@ def gate():
             return note(f"the last action in {environment} is still settling ({int(wait)} s)")
         if "needs-human" in issue["labels"]:
             unlabel(number, "needs-human")
-    text = gate_filter.model_text(issue, owner_id, cutoff)
-    mine = [f"- {a['action']} {a['target']} -> {a['value'][:19]} (commit {a['commit'][:12]})"
+    if task:  # nothing of the issue but its checked values
+        text = handoff.render(task, ROOT)
+        comment(number, f"{handoff.STARTED}\nThe coding agent is working on this, once.")
+    else:
+        text = gate_filter.model_text(issue, owner_id, cutoff)
+    mine =[f"- {a['action']} {a['target']} -> {a['value'][:19]} (commit {a['commit'][:12]})"
             for a in done if a["issue"] == number]
     if environment:
         text += "\nActions already taken in this incident:\n" + ("\n".join(mine) or "- none") + "\n"
     bundles = []
-    for item in [issue, *issue["comments"]]:
+    for item in [issue, *issue["comments"]] if gate_filter.reads_evidence(mode) else []:
         if gate_filter.is_bot(item["author"]) and gate_filter.trusted(item, owner_id, cutoff) and (
                 item is issue or item["body"].startswith(incidents.ALERT)):
             bundles += [k for k in gate_filter.bundle_keys(item["body"]) if k.split("/")[1] == environment]
@@ -229,7 +244,8 @@ def gate():
     # May this run name a database operation? Checked again before anything happens.
     ops = "true" if mode == "build" and not operations.forbidden(issue, owner_id, cutoff) else ""
     output(go="true", mode=mode, issue=number, env=environment, trace_env=trace_env,
-           bundles=" ".join(bundles), input=b64(text), ops=ops, cutoff=cutoff)
+           bundles=" ".join(bundles), input=b64(text), ops=ops, cutoff=cutoff,
+           good=task["good"] if task else "", bad=task["bad"] if task else "")
 
 
 # ---------- act
@@ -480,7 +496,35 @@ def run_incidents():
             repo_api("POST", "/actions/workflows/agent.yml/dispatches",
                      {"ref": "main", "inputs": {"issue": str(issue["number"]), "environment": environment}})
             note(f"started the agent for issue #{issue['number']}")
+    if env("AGENT_ENABLED") == "true":
+        open_code_tasks(issues)
     output_records(records)
+
+
+def open_code_tasks(incident_issues):
+    """One coding task, and one run of it, for each incident with a rollback (handoff.py)."""
+    fresh = [a for a in actions.history(ROOT)
+             if a["action"] == "rollback" and time.time() - a["time"] < POLICY["window_hours"] * 3600]
+    if not fresh:
+        return
+    tasks = [i["body"] or "" for i in
+             pages("/issues?state=all&labels=code-task&creator=github-actions%5Bbot%5D")]
+    have = {number for body in tasks for number in re.findall(r"^incident: (\d+)\r?$", body, re.M)}
+    bodies = {i["number"]: i["body"] for i in incident_issues}
+    for rollback in fresh:
+        if str(rollback["issue"]) in have or rollback["issue"] not in bodies:
+            continue
+        try:
+            body = handoff.render(handoff.from_rollback(ROOT, rollback, bodies[rollback["issue"]]), ROOT)
+        except handoff.Refused as refused:
+            print(f"::warning::no coding task for incident #{rollback['issue']}: {refused}")
+            continue
+        created = repo_api("POST", "/issues", {
+            "title": f"Fix after rollback (incident #{rollback['issue']})", "body": body, "labels": ["code-task"]})
+        repo_api("POST", "/actions/workflows/agent.yml/dispatches",
+                 {"ref": "main", "inputs": {"issue": str(created["number"]), "environment": "code"}})
+        have.add(str(rollback["issue"]))
+        note(f"opened coding task #{created['number']}")
 
 
 if __name__ == "__main__":

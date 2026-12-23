@@ -17,6 +17,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import actions  # noqa: E402
+from gate_filter import BOT_ID  # noqa: E402
 
 RENOVATE_ID = 29139614  # the numeric id of renovate[bot], the Renovate GitHub App
 ENV_FILES = tuple(actions.envs_file(app, "staging") for app in actions.APPS)
@@ -157,23 +158,45 @@ def changes(repo):
     return sorted(set(commits))
 
 
-def rollback_block(repo, fixed=lambda rollback: False):
-    """The agent's last rollback blocks automatic promotion until a person has promoted
-    since (a prod digest change that is not the agent's), or fixed(rollback) says so."""
-    done = actions.history(repo)
-    rollbacks = [a for a in done if a["action"] == "rollback"]
-    if not rollbacks:
-        return None
-    last, agents = rollbacks[-1], {a["commit"] for a in done}
+def promoted_since(repo, commit, agents):
+    """Has a person changed a prod digest since this commit?"""
     for app in actions.APPS:
         seen = actions.versions(repo, actions.envs_file(app, "prod"))
-        for (commit, found), (_, before) in zip(seen, seen[1:]):
-            if found != before and commit not in agents and is_ancestor(repo, last["commit"], commit):
-                return None
-    if fixed(last):
-        return None
-    return (f"the agent rolled back {last['target']} in {last['env']} (issue #{last['issue']}); "
-            "promote by hand once to allow it again")
+        for (changed, found), (_, before) in zip(seen, seen[1:]):
+            if found != before and changed not in agents and is_ancestor(repo, commit, changed):
+                return True
+    return False
+
+
+def rollback_block(repo, fixed=lambda rollback: False):
+    """A rollback by the agent blocks automatic promotion until
+      (a) a person has promoted since (a prod digest change that is not the agent's), or
+      (b) fixed(rollback): its incident is closed and the merged fix of its coding task is
+          part of the code staging's images were built from."""
+    done = actions.history(repo)
+    agents = {a["commit"] for a in done}
+    for rollback in reversed([a for a in done if a["action"] == "rollback"]):
+        if promoted_since(repo, rollback["commit"], agents):
+            return None  # this also covers everything older
+        if not fixed(rollback):
+            return (f"the agent rolled back {rollback['target']} in {rollback['env']} "
+                    f"(issue #{rollback['issue']}); promote by hand once to allow it again")
+    return None
+
+
+def fix_is_in(incident, tasks, source, contains):
+    """incident and tasks: REST issues, tasks with their "comments". True if the incident is
+    closed and a fix that was merged for it is contained in source."""
+    if incident["state"] != "closed":
+        return False
+    for task in tasks:
+        if not re.search(rf"^incident: {incident['number']}\r?$", task["body"] or "", re.M):
+            continue
+        for comment in task["comments"]:
+            merged = re.match(r"<!-- rwp-code:merged ([0-9a-f]{40}) -->", comment["body"])
+            if merged and comment["user"]["id"] == BOT_ID and contains(merged[1], source):
+                return True
+    return False
 
 
 # ---------- I/O
@@ -211,7 +234,17 @@ def main_decide():
     if facts["differs"] and not manual:
         found = pages("/issues?state=all&labels=incident&creator=github-actions%5Bbot%5D")
         facts["issues"] = [i for i in found if "pull_request" not in i]
-        facts["rollback"] = rollback_block(repo)
+        tasks = []
+        for task in pages("/issues?state=all&labels=code-task&creator=github-actions%5Bbot%5D"):
+            tasks.append({**task, "comments": pages(f"/issues/{task['number']}/comments")})
+        source = staging_source(repo)
+
+        def fixed(rollback):
+            incident = next((i for i in facts["issues"] if i["number"] == rollback["issue"]), None)
+            return bool(incident and SHA.fullmatch(source)) and fix_is_in(
+                incident, tasks, source, lambda old, new: is_ancestor(repo, old, new))
+
+        facts["rollback"] = rollback_block(repo, fixed)
         commits = changes(repo)
         facts["dependencies_only"] = commits is not None and renovate_only(
             commits, lambda sha: repo_api("GET", f"/commits/{sha}/pulls"))

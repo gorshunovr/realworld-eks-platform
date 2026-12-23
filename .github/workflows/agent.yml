@@ -87,6 +87,8 @@ jobs:
       bucket: ${{ steps.bucket.outputs.bucket }}
       ops: ${{ steps.check.outputs.ops }}
       cutoff: ${{ steps.check.outputs.cutoff }}
+      good: ${{ steps.check.outputs.good }}
+      bad: ${{ steps.check.outputs.bad }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -122,11 +124,14 @@ jobs:
     if: needs.gate.outputs.go == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    environment: agent
+    # A run that can write code gets no evidence, and runs where AWS refuses the role
+    # that could read it: environment "coder", which can only store its own trace.
+    environment: ${{ needs.gate.outputs.mode == 'build' && 'coder' || 'agent' }}
     permissions:
       contents: read
       id-token: write
     env:
+      INCIDENT_ROLE: ${{ needs.gate.outputs.mode == 'build' && 'trace-writer' || 'incident-reader' }}
       ACCOUNT_MASK: ${{ secrets.AWS_ACCOUNT_ID }}
       BUCKET: ${{ needs.gate.outputs.bucket }}
       TRACE_ENV: ${{ needs.gate.outputs.trace_env }}
@@ -155,6 +160,8 @@ jobs:
           BUNDLES: ${{ needs.gate.outputs.bundles }}
           ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
           AWS_REGION: ${{ vars.AWS_REGION }}
+          GOOD: ${{ needs.gate.outputs.good }}
+          BAD: ${{ needs.gate.outputs.bad }}
         run: |
           mkdir -p "$RUNNER_TEMP/input" "$RUNNER_TEMP/work" "$RUNNER_TEMP/home"
           # The model works on a copy without .git: nothing it writes can run as a git hook.
@@ -162,6 +169,9 @@ jobs:
           base64 -d <<<"$INPUT" >"$RUNNER_TEMP/input/issue.md"
           git log -20 --date=iso-strict --stat --format='%n%h %cd %an%n%B' -- gitops >"$RUNNER_TEMP/input/gitlog.txt"
           echo "sha=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+          # A coding task: the change that had to be rolled back.
+          [ -z "$BAD" ] || git diff "$GOOD" "$BAD" -- ':(glob)*.go' articles cache common users frontend/src \
+            >"$RUNNER_TEMP/input/release.diff"
           . .github/scripts/s3-incidents.sh
           number=0
           for bundle in $BUNDLES; do
@@ -175,8 +185,9 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           OPS: ${{ needs.gate.outputs.ops }}
+          BAD: ${{ needs.gate.outputs.bad }}
         run: |
-          : "${ANTHROPIC_API_KEY:?add the ANTHROPIC_API_KEY secret to the agent environment}"
+          : "${ANTHROPIC_API_KEY:?add the ANTHROPIC_API_KEY secret to the environment of this job (agent or coder)}"
           input=$RUNNER_TEMP/input
           tools=Read,Grep,Glob
           case $MODE in
@@ -191,6 +202,9 @@ jobs:
           \"latest-dump\", \"before-last-restore\" (to undo a restore) or \"point-in-time\",
           \"time\": null, or for point-in-time a time like \"2026-01-02T03:04Z\"}
           Never do this if the records show that this issue already had its operation."
+              fi
+              if [ -n "$BAD" ]; then
+                task="A release was rolled back. $input/release.diff is the change from the good release to the bad one. Find the defect in it, and fix it or revert that part, with the smallest change. Where you can, add a test in a NEW test file that fails without your change and passes with it; do not edit or delete existing tests. Do not change .github, .claude, agents, AGENTS.md or infra. If you find no defect in the change, change no file and say so."
               fi
               ;;
             incident)
@@ -372,6 +386,9 @@ jobs:
       contents: read
       issues: write
       pull-requests: write
+    outputs:
+      pr: ${{ steps.open.outputs.result }}
+      head: ${{ steps.checks.outputs.head }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked]
         with:
@@ -415,13 +432,16 @@ jobs:
           git push -q origin "$branch"
           echo "branch=$branch" >>"$GITHUB_OUTPUT"
       - name: Comment, or open the pull request
+        id: open
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           REJECTED: ${{ steps.check.outputs.rejected }}
           BRANCH: ${{ steps.check.outputs.branch }}
+          NUMBER: ${{ needs.gate.outputs.issue }}
         with:
+          result-encoding: string
           script: |
-            const issue_number = context.issue.number;
+            const issue_number = Number(process.env.NUMBER); // a coding task comes by dispatch
             // The marker on the first line lets a later run read this comment.
             const comment = body => github.rest.issues.createComment({...context.repo, issue_number,
               body: `<!-- rwp-agent:plan -->\n${body}`});
@@ -430,8 +450,9 @@ jobs:
             if (BRANCH) {
               const {data: pr} = await github.rest.pulls.create({...context.repo, head: BRANCH, base: 'main',
                 title: `Agent: proposed change for #${issue_number}`,
-                body: `Written by a model from issue #${issue_number} and possibly untrusted evidence. Read every line before merging.`});
-              return comment(`Proposed change: ${pr.html_url}`);
+                body: `Written by a model for issue #${issue_number}, which holds the owner's text or a task made by a script; no logs. It merges by itself only if merge_gate.py allows its paths and every check passes.`});
+              await comment(`Proposed change: ${pr.html_url}`);
+              return String(pr.number);
             }
             // A code block: model text must not mention people or load remote images.
             const text = require('fs').readFileSync(`${RUNNER_TEMP}/result`, 'utf8').slice(0, 60000);
@@ -439,12 +460,76 @@ jobs:
             return comment(`Agent plan. Model output based on untrusted input: check before acting.\n\n${fence}text\n${text}\n${fence}`);
       - name: Start the required checks
         # A pull request opened with GITHUB_TOKEN starts no workflows; a deploy-key push does.
+        id: checks
         if: steps.check.outputs.branch != ''
         env:
           BRANCH: ${{ steps.check.outputs.branch }}
         run: |
           git commit -q --allow-empty -m "ci: run the required checks"
           git push -q origin "$BRANCH"
+          echo "head=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+
+  # The pull request merges itself if merge_gate.py allows every changed path and all
+  # required checks pass on exactly the commit pushed above. No model, no secret. It merges
+  # through the API, so the ruleset applies; such a merge starts no workflow, hence the
+  # build is started by hand. A failed check: no second attempt, a person takes over.
+  merge:
+    needs: [gate, propose]
+    if: needs.gate.outputs.mode == 'build' && needs.propose.outputs.head != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      checks: read
+      actions: write # start build.yml
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      OWNER: ${{ github.repository_owner }}
+      NUMBER: ${{ needs.gate.outputs.issue }}
+      PR: ${{ needs.propose.outputs.pr }}
+      HEAD: ${{ needs.propose.outputs.head }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Merge if it may
+        run: |
+          say() { gh issue comment "$NUMBER" --repo "$REPO" --body "$1"; }
+          person() {
+            say "$1"
+            gh issue edit "$NUMBER" --repo "$REPO" --add-label needs-human --add-assignee "$OWNER" || true
+          }
+          git fetch -q origin "$HEAD"
+          status=0
+          reason=$(python3 -I -B .github/scripts/merge_gate.py paths origin/main "$HEAD") || status=$?
+          if [ "$status" = 3 ]; then
+            person "PR #$PR waits for you: $reason."
+            exit 0
+          fi
+          [ "$status" = 0 ]
+          state=pending
+          deadline=$((SECONDS + 2700))
+          while [ "$state" = pending ] && [ "$SECONDS" -lt "$deadline" ]; do
+            sleep 30
+            gh api "repos/$REPO/commits/$HEAD/check-runs?per_page=100" >"$RUNNER_TEMP/checks.json"
+            state=$(python3 -I -B .github/scripts/merge_gate.py checks "$RUNNER_TEMP/checks.json")
+          done
+          if [ "$state" != success ]; then
+            person "PR #$PR was not merged: the required checks ended with $state."
+            exit 0
+          fi
+          if ! merged=$(gh api -X PUT "repos/$REPO/pulls/$PR/merge" -f sha="$HEAD" -f merge_method=squash --jq .sha); then
+            person "PR #$PR passed its checks, but GitHub refused the merge."
+            exit 0
+          fi
+          say "<!-- rwp-code:merged $merged -->
+          Merged PR #$PR. It goes to staging first."
+          gh workflow run build.yml --repo "$REPO" --ref main
 
   op-start:
     needs: [gate, think]

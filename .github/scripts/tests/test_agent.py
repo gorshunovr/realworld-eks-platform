@@ -50,7 +50,9 @@ class FilterTest(unittest.TestCase):
         self.assertIsNone(self.qualify(issue(ME), "workflow_dispatch"))
         self.assertIsNone(self.qualify(issue(STRANGER, incident()["body"], ["incident"]), "workflow_dispatch"))
         self.assertEqual(self.qualify(mine, "issues", label="agent:plan"), "plan")
-        self.assertEqual(self.qualify(incident(), "issues", label="agent:build"), "build")
+        # an incident never gets a run that writes code
+        self.assertEqual(self.qualify(incident(), "issues", label="agent:build"), "refused")
+        self.assertEqual(self.qualify(incident(labels=["incident", "env:prod", "agent:build"])), "incident")
         self.assertEqual(self.qualify(issue(STRANGER), "issues", label="agent:plan"), "refused")
         self.assertEqual(self.qualify(issue(OTHER_BOT), "issues", label="agent:plan"), "refused")
         self.assertIsNone(self.qualify(mine, "issues", sender=999, label="agent:plan"))
