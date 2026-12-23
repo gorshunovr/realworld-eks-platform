@@ -32,8 +32,8 @@
     "@angular/platform-browser": "21.2.28",
     "@angular/platform-browser-dynamic": "21.2.28",
     "@angular/router": "21.2.28",
-    "@rx-angular/cdk": "21.0.0",
-    "@rx-angular/template": "21.0.0",
+    "@rx-angular/cdk": "21.1.1",
+    "@rx-angular/template": "21.2.1",
     "marked": "^17.0.1",
     "rxjs": "^7.8.2",
     "tslib": "^2.8.1"
