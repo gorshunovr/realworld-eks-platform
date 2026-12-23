@@ -49,7 +49,7 @@ A label is an order only when **the owner** adds it, on an issue **the owner** o
 | `code-task` | the workflow | After a rollback: the task for the coding agent. Leave it alone |
 | `staging` | the workflow | The issue that shows the state of staging. Leave it alone |
 
-**The status of an issue** says who has it now, for every issue the workflows open or work on:
+**The status of an issue** says who has it now, for every issue the workflows open or work on. Workflow code sets it at fixed steps; a model neither chooses it nor could change it:
 
 | Status | Meaning |
 |---|---|
