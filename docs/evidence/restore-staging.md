@@ -21,3 +21,17 @@
 | user_models | 4 | 4 | 4 |
 
 Pass means both copies have every table of the live database and are not empty. Counts differ by what was written after the restore point or the dump.
+
+## Restore into the running environment
+
+2026-12-23 07:51 UTC. The Job that a restore request starts (`gitops/apps/api/templates/operation.yaml`), started by committing its file by hand.
+
+| Step | Result |
+|---|---|
+| Safety dump of the current state | stored before anything was replaced |
+| Writes stopped | 5 seconds (07:51:53 to 07:51:58) |
+| Whole Job | about 35 seconds |
+| Rows in the articles table | 103 before, 31 after, as in the dump |
+| Afterwards | the API accepts a new user |
+
+Not tested: asking for it in an issue, which needs the coding agent's key, and undoing it from the safety dump.

@@ -7,6 +7,7 @@ What a real production service would need and this exercise leaves out on purpos
 - **Nothing reacts for up to 10 minutes.** The path from alert to issue, to the agent and to the closing of an incident depends on a check that runs every 10 minutes. A direct trigger from the cluster would be faster, but the cluster would then hold a GitHub credential; that was decided against.
 - **GitHub's own schedules never ran in this repository**, probably because it is a fork. `timer.yml` stands in with an environment wait timer. If one of its runs fails or is cancelled, the chain stops until someone starts it again, and nothing reports that. The hourly promotion and the weekly checks still wait for GitHub's schedule, so for now they are started by hand.
 - **Past incidents are stored, not studied.** Records and traces go to the incidents bucket and nothing reads them: nothing searches for patterns, turns repeated incidents into a problem record, or gives earlier fixes to the agent.
+- **Incident records live in their environment's bucket.** Destroying staging deletes the staging ones.
 - **A rollback does not hold back the next build.** The bad change stays on `main`, so the next push of app code deploys it to staging again, until the coding agent's fix or a person removes it.
 - **Code written by a model merges without review.** The checks are the only judge, and they may not cover the defect; the agent cannot run its new test before CI does. Nothing proves the test failed before the change.
 - **An attacker keeps one lever.** Causing a real or false alert can make the on-call agent roll back an earlier good release, which starts a coding run on real code, with none of the attacker's text. The run may change code that was fine; CI and staging must catch it.
@@ -20,6 +21,7 @@ What a real production service would need and this exercise leaves out on purpos
 - **A promoted change is not verified in prod** beyond the canary analysis of the API.
 
 ## Resilience
+- **The loss of a node or a zone was not tested.** Production is built for it: three zones, two pods per service, a standby database.
 - One region and one AWS account. The organization's policy allows only `us-east-1`.
 - A point-in-time restore is manual: a new instance, then point the app at it. The agent restores only from dumps, into the live database, with the API unavailable meanwhile. Alerts may fire during it. A deployment that syncs in the middle of a restore runs `api migrate`, which lets the app write again early.
 - The dumps the agent restores from are up to a day old unless someone asked for a backup first.
