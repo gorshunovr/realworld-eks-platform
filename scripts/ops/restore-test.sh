@@ -115,7 +115,6 @@ aws rds restore-db-instance-to-point-in-time \
   --use-latest-restorable-time --db-instance-class db.t4g.micro --no-multi-az \
   --db-subnet-group-name "$subnet_group" --vpc-security-group-ids "${security_groups[@]}" \
   --db-parameter-group-name "$param_group" --no-publicly-accessible --no-deletion-protection \
-  --manage-master-user-password \
   --tags "Key=RestoreTest,Value=$token" "Key=Project,Value=realworld-eks-platform" "Key=Environment,Value=$env" \
   >/dev/null
 aws rds wait db-instance-available --db-instance-identifier "$target" ||
@@ -124,7 +123,16 @@ instance_seconds=$((SECONDS - started))
 RESTORE_HOST=$(rds "$target" Endpoint.Address)
 
 # A new master password that only this instance has, for CREATE DATABASE.
+# RDS cannot set it during a PostgreSQL restore, only afterwards.
+guard "$target"
+aws rds modify-db-instance --db-instance-identifier "$target" \
+  --manage-master-user-password --apply-immediately >/dev/null
+for _ in $(seq 40); do
+  [ "$(rds "$target" '[DBInstanceStatus, MasterUserSecret.SecretStatus]' | tr '\t' ' ')" = "available active" ] && break
+  sleep 15
+done
 arn=$(rds "$target" MasterUserSecret.SecretArn)
+[ "$arn" != None ] || die "RDS made no master secret for $target"
 master=$(aws secretsmanager get-secret-value --secret-id "$arn" --query SecretString --output text)
 RESTORE_USER=$(jq -r .username <<<"$master")
 RESTORE_PASSWORD=$(jq -r .password <<<"$master")
