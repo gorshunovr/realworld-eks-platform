@@ -6,10 +6,7 @@
   "prConcurrentLimit": 5,
   "enabledManagers": ["gomod", "npm", "dockerfile", "docker-compose", "github-actions", "terraform", "custom.regex"],
   "postUpdateOptions": ["gomodTidy"],
-  "automerge": true,
-  "automergeType": "pr",
-  "automergeStrategy": "squash",
-  "platformAutomerge": true,
+  "automerge": false,
   "minimumReleaseAge": "3 days",
   "customManagers": [
     {
