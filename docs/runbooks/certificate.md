@@ -2,7 +2,7 @@
 
 **Alert:** `CertificateExpiring` (warning, under 14 days)
 
-**Meaning:** cert-manager has not renewed an internal certificate. It is the one Kubernetes uses to call the load balancer controller. The public certificate is another one: ACM renews it, and `uptime.yml` checks the site.
+**Meaning:** cert-manager has not renewed an internal certificate. It is the one Kubernetes uses to call the load balancer controller. The public certificate is another one: ACM renews it, and the job `uptime` in `incidents.yml` checks the site.
 
 ## First checks
 1. `kubectl get certificate -A`

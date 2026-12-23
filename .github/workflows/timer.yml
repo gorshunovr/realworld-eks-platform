@@ -1,10 +1,10 @@
 name: Timer
 
-# GitHub has never started a scheduled workflow in this repository, probably because it is a
-# fork. This stands in: the job waits on the environment "timer" (a 10-minute wait timer, no
-# machine runs meanwhile), then starts the incident check, the uptime check, the automatic promotion, the check whether staging is needed, and the next wait.
+# GitHub starts scheduled workflows in this repository only now and then, probably because it is
+# a fork. This stands in: the job waits on the environment "timer" (a 10-minute wait timer, no
+# machine runs meanwhile), then starts the next wait and the checks of incidents.yml, and
+# staging.yml and promote.yml only if timer.py finds something for them to do.
 # Start it once by hand. It ends when the repository variable TIMER is not "true".
-# If the real schedules start to work, delete this file: the checks tolerate running twice.
 on:
   workflow_dispatch:
 
@@ -21,15 +21,32 @@ jobs:
     timeout-minutes: 5
     environment: timer
     permissions:
-      actions: write # start workflows, nothing else
+      actions: write # start workflows
+      contents: read
+      issues: read
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
     steps:
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
+      - name: Start the next wait and the checks
         run: |
           # The next wait first: a failure below must not end the chain.
           gh workflow run timer.yml --repo "$REPO" --ref main
           gh workflow run incidents.yml --repo "$REPO" --ref main
-          gh workflow run uptime.yml --repo "$REPO" --ref main
-          gh workflow run promote.yml --repo "$REPO" --ref main -f automatic=true
-          gh workflow run staging.yml --repo "$REPO" --ref main -f action=auto
+      # Without an answer from these two steps, both workflows start.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+        with:
+          ref: main # this run was queued 10 minutes ago, at an older commit
+          persist-credentials: false
+      - name: Is there anything to do?
+        id: need
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -I -B .github/scripts/timer.py
+      - if: ${{ !cancelled() && steps.need.outputs.promote != 'false' }}
+        run: gh workflow run promote.yml --repo "$REPO" --ref main -f automatic=true
+      - if: ${{ !cancelled() && steps.need.outputs.staging != 'false' }}
+        run: gh workflow run staging.yml --repo "$REPO" --ref main -f action=auto

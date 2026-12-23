@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tells the owner, in the pull request, that a run of its commit waits for their approval.
 
-    approvals.py     used by promote.yml at every run of the timer
+    approvals.py     used by promote.yml, which timer.py starts while such a run waits
 
 GitHub shows a waiting run only under Actions. One comment per run and job, so a run with
 three approvals gets three comments, each when it is due. Runs that wait for a timer and not

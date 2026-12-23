@@ -3,7 +3,7 @@ name: Promote to prod
 # Opens a pull request that copies what staging verified (image digests and chart
 # versions) to prod. .github/scripts/promote_gate.py decides:
 #   by hand (Run workflow)  needs staging-verified; you merge the pull request
-#   automatic               (the schedule, or timer.yml) also a soak time, no incident, no rollback waiting, and only
+#   automatic               (timer.yml) also a soak time, no incident, no rollback waiting, and only
 #                           dependency updates unless AUTO_PROMOTE is true; merges itself
 #   label promote:now       (only by the owner, on the issue of the change) automatic, without
 #                           the soak and in spite of an incident in prod; waits for the checks
@@ -13,11 +13,9 @@ on:
   workflow_dispatch:
     inputs:
       automatic:
-        description: Follow the stricter rules of the schedule (timer.yml sets this)
+        description: Follow the stricter rules for runs without a person (timer.yml sets this)
         type: boolean
         default: false
-  schedule:
-    - cron: "23 * * * *"
   issues:
     types: [labeled]
 
