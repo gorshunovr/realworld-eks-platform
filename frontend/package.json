@@ -55,7 +55,7 @@
   },
   "overrides": {
     "ng-morph": {
-      "minimatch": "^10.2.5"
+      "minimatch": "^11.0.0"
     }
   }
 }
