@@ -109,7 +109,7 @@ The site has no default user: register one on its *Sign up* page.
 |---|---|
 | Is staging starting, up or stopping, and why can't it stop now? | The open issue *Staging session*. No open one: staging is down |
 | What broke? | Issues with the label `incident`, at most one per environment |
-| What waits for me? | Issues with `needs-human`; open pull requests; **Actions** runs that wait for approval |
+| What waits for me? | Issues with `needs-human`; open pull requests; **Actions** runs that wait for approval. Within about 10 minutes, a comment that mentions you appears in the pull request of such a run |
 | What runs in production? | `gitops/apps/*/envs/prod.yaml`, or `/api/version` on the site |
 | How is it doing? | Grafana |
 

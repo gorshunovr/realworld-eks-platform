@@ -118,15 +118,17 @@ jobs:
           gh api -X PUT "repos/$REPO/pulls/$number/merge" -f sha="$head" -f merge_method=squash --jq .message
           echo "merged=true" >>"$GITHUB_OUTPUT"
 
-  # Tells the issues of merged changes where their change is.
+  # Tells the issues of merged changes where their change is, and the owner what waits for them.
   progress:
     needs: promote
     if: always() && github.ref == 'refs/heads/main' && needs.promote.result != 'skipped'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
+      actions: read # which runs wait for an approval?
       contents: read
       issues: write
+      pull-requests: write # comment on the pull request of such a run
       statuses: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -155,3 +157,7 @@ jobs:
           HOST: ${{ vars.DOMAIN }}
           WHY: ${{ needs.promote.outputs.why }}
         run: python3 -I -B .github/scripts/progress.py
+      - if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -I -B .github/scripts/approvals.py
