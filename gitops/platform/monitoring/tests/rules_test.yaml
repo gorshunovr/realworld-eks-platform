@@ -1,0 +1,95 @@
+# promtool test rules (tests/check.sh)
+rule_files: [../files/rules.yaml]
+evaluation_interval: 1m
+
+tests:
+  # 10 % errors and half the requests slow for two hours: both fast burns page
+  - interval: 1m
+    input_series:
+      - {series: 'http_requests_total{namespace="app",job="api",status="200"}', values: "0+540x180"}
+      - {series: 'http_requests_total{namespace="app",job="api",status="500"}', values: "0+60x180"}
+      - {series: 'http_request_duration_seconds_bucket{namespace="app",job="api",le="0.25"}', values: "0+100x180"}
+      - {series: 'http_request_duration_seconds_count{namespace="app",job="api"}', values: "0+600x180"}
+      - {series: 'up{namespace="app",job="api"}', values: "1x180"}
+      - {series: 'kube_cronjob_created{namespace="app",cronjob="db-backup"}', values: "0x180"}
+    promql_expr_test:
+      - expr: ALERTS{alertstate="firing",severity="critical",alertname=~"API.*"}
+        eval_time: 2h
+        exp_samples:
+          - {labels: 'ALERTS{alertname="APIAvailabilityBurnFast",alertstate="firing",severity="critical"}', value: 1}
+          - {labels: 'ALERTS{alertname="APILatencyBurnFast",alertstate="firing",severity="critical"}', value: 1}
+
+  # healthy traffic, and no 5xx series at all: nothing fires
+  - interval: 1m
+    input_series:
+      - {series: 'http_requests_total{namespace="app",job="api",status="200"}', values: "0+600x180"}
+      - {series: 'http_request_duration_seconds_bucket{namespace="app",job="api",le="0.25"}', values: "0+600x180"}
+      - {series: 'http_request_duration_seconds_count{namespace="app",job="api"}', values: "0+600x180"}
+      - {series: 'up{namespace="app",job="api"}', values: "1x180"}
+      - {series: 'kube_cronjob_created{namespace="app",cronjob="db-backup"}', values: "0x180"}
+    promql_expr_test:
+      - expr: ALERTS
+        eval_time: 2h
+        exp_samples: []
+      - expr: slo:api_errors:ratio_rate5m
+        eval_time: 1h
+        exp_samples:
+          - {labels: 'slo:api_errors:ratio_rate5m', value: 0}
+
+  # a few errors on almost no traffic do not page
+  - interval: 1m
+    input_series:
+      - {series: 'http_requests_total{namespace="app",job="api",status="500"}', values: "0+1x180"}
+      - {series: 'up{namespace="app",job="api"}', values: "1x180"}
+    promql_expr_test:
+      - expr: ALERTS{alertname=~"API.*"}
+        eval_time: 2h
+        exp_samples: []
+
+  - interval: 1m
+    input_series:
+      - {series: 'kube_pod_container_status_waiting_reason{namespace="app",pod="api-x",container="api",reason="CrashLoopBackOff"}', values: "1x30"}
+      - {series: 'kube_node_status_condition{node="n1",condition="MemoryPressure",status="true"}', values: "1x30"}
+      - {series: 'node_memory_MemAvailable_bytes{instance="n1"}', values: "5x30"}
+      - {series: 'node_memory_MemTotal_bytes{instance="n1"}', values: "100x30"}
+      - {series: 'kubelet_volume_stats_available_bytes{namespace="monitoring",persistentvolumeclaim="p"}', values: "3x30"}
+      - {series: 'kubelet_volume_stats_capacity_bytes{namespace="monitoring",persistentvolumeclaim="p"}', values: "100x30"}
+      - {series: 'argocd_app_info{name="api",health_status="Degraded"}', values: "1x30"}
+      - {series: 'up{namespace="app",job="api"}', values: "0x30"}
+      - {series: 'certmanager_certificate_expiration_timestamp_seconds{namespace="a",name="c"}', values: "86400x120"}
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 25m
+        exp_samples:
+          - {labels: '{alertname="APIDown"}', value: 1}
+          - {labels: '{alertname="ArgoCDAppDegraded"}', value: 1}
+          - {labels: '{alertname="BackupMissing"}', value: 1} # no CronJob series at all
+          - {labels: '{alertname="NodeMemoryLow"}', value: 1}
+          - {labels: '{alertname="NodeMemoryPressure"}', value: 1}
+          - {labels: '{alertname="PodCrashLooping"}', value: 1}
+          - {labels: '{alertname="TargetDown"}', value: 1}
+          - {labels: '{alertname="VolumeAlmostFull"}', value: 1}
+          - {labels: '{alertname="VolumeFilling"}', value: 1}
+      - expr: ALERTS{alertname="CertificateExpiring",alertstate="firing"}
+        eval_time: 90m
+        exp_samples:
+          - {labels: 'ALERTS{alertname="CertificateExpiring",alertstate="firing",name="c",namespace="a",severity="warning"}', value: 1}
+
+  # backup: succeeded once, then a newer Job fails; later nothing succeeds for 26 h
+  - interval: 1m
+    input_series:
+      - {series: 'kube_cronjob_created{namespace="app",cronjob="db-backup"}', values: "0x1900"}
+      - {series: 'kube_cronjob_status_last_successful_time{namespace="app",cronjob="db-backup"}', values: "3600x1900"}
+      - {series: 'kube_job_status_start_time{namespace="app",job_name="db-backup-1"}', values: "7200x1900"}
+      - {series: 'kube_job_failed{namespace="app",job_name="db-backup-1",condition="true"}', values: "1x1900"}
+      - {series: 'up{namespace="app",job="api"}', values: "1x1900"}
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 5h
+        exp_samples:
+          - {labels: '{alertname="BackupJobFailed"}', value: 1}
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 30h
+        exp_samples:
+          - {labels: '{alertname="BackupJobFailed"}', value: 1}
+          - {labels: '{alertname="BackupMissing"}', value: 1}

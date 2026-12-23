@@ -1,0 +1,9 @@
+# Mounted by Grafana (platform/values.yaml). __CLUSTER__ is rwp-<env>, for CloudWatch names.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: grafana-dashboards}
+data:
+{{- range $path, $_ := .Files.Glob "files/dashboards/*.json" }}
+  {{ base $path }}: |-
+{{ $.Files.Get $path | replace "__CLUSTER__" $.Values.cluster.name | replace "__CLUSTERID__" (replace "-" "" $.Values.cluster.name) | indent 4 }}
+{{- end }}

@@ -11,4 +11,17 @@ allowVolumeExpansion: true
 parameters:
   type: gp3
   encrypted: "true"
+---
+# Same, plus the tag that Data Lifecycle Manager (infra/modules/cluster) snapshots daily.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: gp3-snapshot
+provisioner: ebs.csi.aws.com
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+parameters:
+  type: gp3
+  encrypted: "true"
+  tagSpecification_1: "rwp-snapshot={{ .Values.cluster.name }}"
 {{- end }}

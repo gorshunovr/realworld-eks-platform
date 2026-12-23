@@ -1,0 +1,888 @@
+{
+ "uid": "rwp-data",
+ "title": "Data tier (RDS, Valkey, load balancer)",
+ "tags": [
+  "rwp"
+ ],
+ "schemaVersion": 39,
+ "refresh": "30s",
+ "time": {
+  "from": "now-3h",
+  "to": "now"
+ },
+ "timezone": "utc",
+ "graphTooltip": 1,
+ "panels": [
+  {
+   "id": 1,
+   "title": "RDS CPU",
+   "type": "timeseries",
+   "datasource": {
+    "type": "cloudwatch",
+    "uid": "cloudwatch"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 8,
+    "h": 7
+   },
+   "targets": [
+    {
+     "refId": "A0",
+     "datasource": {
+      "type": "cloudwatch",
+      "uid": "cloudwatch"
+     },
+     "queryMode": "Metrics",
+     "metricQueryType": 0,
+     "metricEditorMode": 0,
+     "region": "default",
+     "namespace": "AWS/RDS",
+     "metricName": "CPUUtilization",
+     "dimensions": {
+      "DBInstanceIdentifier": "__CLUSTER__-db"
+     },
+     "statistic": "Average",
+     "period": "60",
+     "matchExact": true,
+     "id": "",
+     "expression": "",
+     "label": "CPUUtilization __CLUSTER__-db"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 2,
+   "title": "RDS CPU credits",
+   "type": "timeseries",
+   "datasource": {
+    "type": "cloudwatch",
+    "uid": "cloudwatch"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 0,
+    "w": 8,
+    "h": 7
+   },
+   "targets": [
+    {
+     "refId": "A0",
+     "datasource": {
+      "type": "cloudwatch",
+      "uid": "cloudwatch"
+     },
+     "queryMode": "Metrics",
+     "metricQueryType": 0,
+     "metricEditorMode": 0,
+     "region": "default",
+     "namespace": "AWS/RDS",
+     "metricName": "CPUCreditBalance",
+     "dimensions": {
+      "DBInstanceIdentifier": "__CLUSTER__-db"
+     },
+     "statistic": "Minimum",
+     "period": "60",
+     "matchExact": true,
+     "id": "",
+     "expression": "",
+     "label": "CPUCreditBalance __CLUSTER__-db"
+    },
+    {
+     "refId": "B0",
+     "datasource": {
+      "type": "cloudwatch",
+      "uid": "cloudwatch"
+     },
+     "queryMode": "Metrics",
+     "metricQueryType": 0,
+     "metricEditorMode": 0,
+     "region": "default",
+     "namespace": "AWS/RDS",
+     "metricName": "CPUSurplusCreditBalance",
+     "dimensions": {
+      "DBInstanceIdentifier": "__CLUSTER__-db"
+     },
+     "statistic": "Maximum",
+     "period": "60",
+     "matchExact": true,
+     "id": "",
+     "expression": "",
+     "label": "CPUSurplusCreditBalance __CLUSTER__-db"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   }
+  },
+  {
+   "id": 3,
+   "title": "RDS connections",
+   "type": "timeseries",
+   "datasource": {
+    "type": "cloudwatch",
+    "uid": "cloudwatch"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 0,
+    "w": 8,
+    "h": 7
+   },
+   "targets": [
+    {
+     "refId": "A0",
+     "datasource": {
+      "type": "cloudwatch",
+      "uid": "cloudwatch"
+     },
+     "queryMode": "Metrics",
+     "metricQueryType": 0,
+     "metricEditorMode": 0,
+     "region": "default",
+     "namespace": "AWS/RDS",
+     "metricName": "DatabaseConnections",
+     "dimensions": {
+      "DBInstanceIdentifier": "__CLUSTER__-db"
+     },
+     "statistic": "Maximum",
+     "period": "60",
+     "matchExact": true,
+     "id": "",
+     "expression": "",
+     "label": "DatabaseConnections __CLUSTER__-db"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   }
+  },
+  {
+   "id": 4,
+   "title": "RDS free storage",
+   "type": "timeseries",
+   "datasource": {
+    "type": "cloudwatch",
+    "uid": "cloudwatch"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 7,
+    "w": 8,
+    "h": 7
+   },
+   "targets": [
+    {
+     "refId": "A0",
+     "datasource": {
+      "type": "cloudwatch",
+      "uid": "cloudwatch"
+     },
+     "queryMode": "Metrics",
+     "metricQueryType": 0,
+     "metricEditorMode": 0,
+     "region": "default",
+     "namespace": "AWS/RDS",
+     "metricName": "FreeStorageSpace",
+     "dimensions": {
+      "DBInstanceIdentifier": "__CLUSTER__-db"
+     },
+     "statistic": "Minimum",
+     "period": "60",
+     "matchExact": true,
+     "id": "",
+     "expression": "",
+     "label": "FreeStorageSpace __CLUSTER__-db"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "bytes"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 5,
+   "title": "RDS free memory",
+   "type": "timeseries",
+   "datasource": {
+    "type": "cloudwatch",
+    "uid": "cloudwatch"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 7,
+    "w": 8,
+    "h": 7
+   },
+   "targets": [
+    {
+     "refId": "A0",
+     "datasource": {
+      "type": "cloudwatch",
+      "uid": "cloudwatch"
+     },
+     "queryMode": "Metrics",
+     "metricQueryType": 0,
+     "metricEditorMode": 0,
+     "region": "default",
+     "namespace": "AWS/RDS",
+     "metricName": "FreeableMemory",
+     "dimensions": {
+      "DBInstanceIdentifier": "__CLUSTER__-db"
+     },
+     "statistic": "Minimum",
+     "period": "60",
+     "matchExact": true,
+     "id": "",
+     "expression": "",
+     "label": "FreeableMemory __CLUSTER__-db"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "bytes"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 6,
+   "title": "RDS latency",
+   "type": "timeseries",
+   "datasource": {
+    "type": "cloudwatch",
+    "uid": "cloudwatch"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 7,
+    "w": 8,
+    "h": 7
+   },
+   "targets": [
+    {
+     "refId": "A0",
+     "datasource": {
+      "type": "cloudwatch",
+      "uid": "cloudwatch"
+     },
+     "queryMode": "Metrics",
+     "metricQueryType": 0,
+     "metricEditorMode": 0,
+     "region": "default",
+     "namespace": "AWS/RDS",
+     "metricName": "ReadLatency",
+     "dimensions": {
+      "DBInstanceIdentifier": "__CLUSTER__-db"
+     },
+     "statistic": "Average",
+     "period": "60",
+     "matchExact": true,
+     "id": "",
+     "expression": "",
+     "label": "ReadLatency __CLUSTER__-db"
+    },
+    {
+     "refId": "B0",
+     "datasource": {
+      "type": "cloudwatch",
+      "uid": "cloudwatch"
+     },
+     "queryMode": "Metrics",
+     "metricQueryType": 0,
+     "metricEditorMode": 0,
+     "region": "default",
+     "namespace": "AWS/RDS",
+     "metricName": "WriteLatency",
+     "dimensions": {
+      "DBInstanceIdentifier": "__CLUSTER__-db"
+     },
+     "statistic": "Average",
+     "period": "60",
+     "matchExact": true,
+     "id": "",
+     "expression": "",
+     "label": "WriteLatency __CLUSTER__-db"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 7,
+   "title": "Valkey CPU (second node: prod only)",
+   "type": "timeseries",
+   "datasource": {
+    "type": "cloudwatch",
+    "uid": "cloudwatch"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 14,
+    "w": 8,
+    "h": 7
+   },
+   "targets": [
+    {
+     "refId": "A0",
+     "datasource": {
+      "type": "cloudwatch",
+      "uid": "cloudwatch"
+     },
+     "queryMode": "Metrics",
+     "metricQueryType": 0,
+     "metricEditorMode": 0,
+     "region": "default",
+     "namespace": "AWS/ElastiCache",
+     "metricName": "EngineCPUUtilization",
+     "dimensions": {
+      "CacheClusterId": "__CLUSTER__-valkey-001"
+     },
+     "statistic": "Average",
+     "period": "60",
+     "matchExact": true,
+     "id": "",
+     "expression": "",
+     "label": "EngineCPUUtilization __CLUSTER__-valkey-001"
+    },
+    {
+     "refId": "A1",
+     "datasource": {
+      "type": "cloudwatch",
+      "uid": "cloudwatch"
+     },
+     "queryMode": "Metrics",
+     "metricQueryType": 0,
+     "metricEditorMode": 0,
+     "region": "default",
+     "namespace": "AWS/ElastiCache",
+     "metricName": "EngineCPUUtilization",
+     "dimensions": {
+      "CacheClusterId": "__CLUSTER__-valkey-002"
+     },
+     "statistic": "Average",
+     "period": "60",
+     "matchExact": true,
+     "id": "",
+     "expression": "",
+     "label": "EngineCPUUtilization __CLUSTER__-valkey-002"
+    },
+    {
+     "refId": "B0",
+     "datasource": {
+      "type": "cloudwatch",
+      "uid": "cloudwatch"
+     },
+     "queryMode": "Metrics",
+     "metricQueryType": 0,
+     "metricEditorMode": 0,
+     "region": "default",
+     "namespace": "AWS/ElastiCache",
+     "metricName": "CPUCreditBalance",
+     "dimensions": {
+      "CacheClusterId": "__CLUSTER__-valkey-001"
+     },
+     "statistic": "Minimum",
+     "period": "60",
+     "matchExact": true,
+     "id": "",
+     "expression": "",
+     "label": "CPUCreditBalance __CLUSTER__-valkey-001"
+    },
+    {
+     "refId": "B1",
+     "datasource": {
+      "type": "cloudwatch",
+      "uid": "cloudwatch"
+     },
+     "queryMode": "Metrics",
+     "metricQueryType": 0,
+     "metricEditorMode": 0,
+     "region": "default",
+     "namespace": "AWS/ElastiCache",
+     "metricName": "CPUCreditBalance",
+     "dimensions": {
+      "CacheClusterId": "__CLUSTER__-valkey-002"
+     },
+     "statistic": "Minimum",
+     "period": "60",
+     "matchExact": true,
+     "id": "",
+     "expression": "",
+     "label": "CPUCreditBalance __CLUSTER__-valkey-002"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   }
+  },
+  {
+   "id": 8,
+   "title": "Valkey connections",
+   "type": "timeseries",
+   "datasource": {
+    "type": "cloudwatch",
+    "uid": "cloudwatch"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 14,
+    "w": 8,
+    "h": 7
+   },
+   "targets": [
+    {
+     "refId": "A0",
+     "datasource": {
+      "type": "cloudwatch",
+      "uid": "cloudwatch"
+     },
+     "queryMode": "Metrics",
+     "metricQueryType": 0,
+     "metricEditorMode": 0,
+     "region": "default",
+     "namespace": "AWS/ElastiCache",
+     "metricName": "CurrConnections",
+     "dimensions": {
+      "CacheClusterId": "__CLUSTER__-valkey-001"
+     },
+     "statistic": "Maximum",
+     "period": "60",
+     "matchExact": true,
+     "id": "",
+     "expression": "",
+     "label": "CurrConnections __CLUSTER__-valkey-001"
+    },
+    {
+     "refId": "A1",
+     "datasource": {
+      "type": "cloudwatch",
+      "uid": "cloudwatch"
+     },
+     "queryMode": "Metrics",
+     "metricQueryType": 0,
+     "metricEditorMode": 0,
+     "region": "default",
+     "namespace": "AWS/ElastiCache",
+     "metricName": "CurrConnections",
+     "dimensions": {
+      "CacheClusterId": "__CLUSTER__-valkey-002"
+     },
+     "statistic": "Maximum",
+     "period": "60",
+     "matchExact": true,
+     "id": "",
+     "expression": "",
+     "label": "CurrConnections __CLUSTER__-valkey-002"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   }
+  },
+  {
+   "id": 9,
+   "title": "Valkey memory used",
+   "type": "timeseries",
+   "datasource": {
+    "type": "cloudwatch",
+    "uid": "cloudwatch"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 14,
+    "w": 8,
+    "h": 7
+   },
+   "targets": [
+    {
+     "refId": "A0",
+     "datasource": {
+      "type": "cloudwatch",
+      "uid": "cloudwatch"
+     },
+     "queryMode": "Metrics",
+     "metricQueryType": 0,
+     "metricEditorMode": 0,
+     "region": "default",
+     "namespace": "AWS/ElastiCache",
+     "metricName": "DatabaseMemoryUsagePercentage",
+     "dimensions": {
+      "CacheClusterId": "__CLUSTER__-valkey-001"
+     },
+     "statistic": "Maximum",
+     "period": "60",
+     "matchExact": true,
+     "id": "",
+     "expression": "",
+     "label": "DatabaseMemoryUsagePercentage __CLUSTER__-valkey-001"
+    },
+    {
+     "refId": "A1",
+     "datasource": {
+      "type": "cloudwatch",
+      "uid": "cloudwatch"
+     },
+     "queryMode": "Metrics",
+     "metricQueryType": 0,
+     "metricEditorMode": 0,
+     "region": "default",
+     "namespace": "AWS/ElastiCache",
+     "metricName": "DatabaseMemoryUsagePercentage",
+     "dimensions": {
+      "CacheClusterId": "__CLUSTER__-valkey-002"
+     },
+     "statistic": "Maximum",
+     "period": "60",
+     "matchExact": true,
+     "id": "",
+     "expression": "",
+     "label": "DatabaseMemoryUsagePercentage __CLUSTER__-valkey-002"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 10,
+   "title": "Valkey evictions",
+   "type": "timeseries",
+   "datasource": {
+    "type": "cloudwatch",
+    "uid": "cloudwatch"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 21,
+    "w": 8,
+    "h": 7
+   },
+   "targets": [
+    {
+     "refId": "A0",
+     "datasource": {
+      "type": "cloudwatch",
+      "uid": "cloudwatch"
+     },
+     "queryMode": "Metrics",
+     "metricQueryType": 0,
+     "metricEditorMode": 0,
+     "region": "default",
+     "namespace": "AWS/ElastiCache",
+     "metricName": "Evictions",
+     "dimensions": {
+      "CacheClusterId": "__CLUSTER__-valkey-001"
+     },
+     "statistic": "Sum",
+     "period": "60",
+     "matchExact": true,
+     "id": "",
+     "expression": "",
+     "label": "Evictions __CLUSTER__-valkey-001"
+    },
+    {
+     "refId": "A1",
+     "datasource": {
+      "type": "cloudwatch",
+      "uid": "cloudwatch"
+     },
+     "queryMode": "Metrics",
+     "metricQueryType": 0,
+     "metricEditorMode": 0,
+     "region": "default",
+     "namespace": "AWS/ElastiCache",
+     "metricName": "Evictions",
+     "dimensions": {
+      "CacheClusterId": "__CLUSTER__-valkey-002"
+     },
+     "statistic": "Sum",
+     "period": "60",
+     "matchExact": true,
+     "id": "",
+     "expression": "",
+     "label": "Evictions __CLUSTER__-valkey-002"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   }
+  },
+  {
+   "id": 11,
+   "title": "Valkey latency",
+   "type": "timeseries",
+   "datasource": {
+    "type": "cloudwatch",
+    "uid": "cloudwatch"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 21,
+    "w": 8,
+    "h": 7
+   },
+   "targets": [
+    {
+     "refId": "A0",
+     "datasource": {
+      "type": "cloudwatch",
+      "uid": "cloudwatch"
+     },
+     "queryMode": "Metrics",
+     "metricQueryType": 0,
+     "metricEditorMode": 0,
+     "region": "default",
+     "namespace": "AWS/ElastiCache",
+     "metricName": "SuccessfulReadRequestLatency",
+     "dimensions": {
+      "CacheClusterId": "__CLUSTER__-valkey-001"
+     },
+     "statistic": "Average",
+     "period": "60",
+     "matchExact": true,
+     "id": "",
+     "expression": "",
+     "label": "SuccessfulReadRequestLatency __CLUSTER__-valkey-001"
+    },
+    {
+     "refId": "A1",
+     "datasource": {
+      "type": "cloudwatch",
+      "uid": "cloudwatch"
+     },
+     "queryMode": "Metrics",
+     "metricQueryType": 0,
+     "metricEditorMode": 0,
+     "region": "default",
+     "namespace": "AWS/ElastiCache",
+     "metricName": "SuccessfulReadRequestLatency",
+     "dimensions": {
+      "CacheClusterId": "__CLUSTER__-valkey-002"
+     },
+     "statistic": "Average",
+     "period": "60",
+     "matchExact": true,
+     "id": "",
+     "expression": "",
+     "label": "SuccessfulReadRequestLatency __CLUSTER__-valkey-002"
+    },
+    {
+     "refId": "B0",
+     "datasource": {
+      "type": "cloudwatch",
+      "uid": "cloudwatch"
+     },
+     "queryMode": "Metrics",
+     "metricQueryType": 0,
+     "metricEditorMode": 0,
+     "region": "default",
+     "namespace": "AWS/ElastiCache",
+     "metricName": "SuccessfulWriteRequestLatency",
+     "dimensions": {
+      "CacheClusterId": "__CLUSTER__-valkey-001"
+     },
+     "statistic": "Average",
+     "period": "60",
+     "matchExact": true,
+     "id": "",
+     "expression": "",
+     "label": "SuccessfulWriteRequestLatency __CLUSTER__-valkey-001"
+    },
+    {
+     "refId": "B1",
+     "datasource": {
+      "type": "cloudwatch",
+      "uid": "cloudwatch"
+     },
+     "queryMode": "Metrics",
+     "metricQueryType": 0,
+     "metricEditorMode": 0,
+     "region": "default",
+     "namespace": "AWS/ElastiCache",
+     "metricName": "SuccessfulWriteRequestLatency",
+     "dimensions": {
+      "CacheClusterId": "__CLUSTER__-valkey-002"
+     },
+     "statistic": "Average",
+     "period": "60",
+     "matchExact": true,
+     "id": "",
+     "expression": "",
+     "label": "SuccessfulWriteRequestLatency __CLUSTER__-valkey-002"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "\u00b5s"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 12,
+   "title": "ALB requests",
+   "type": "timeseries",
+   "datasource": {
+    "type": "cloudwatch",
+    "uid": "cloudwatch"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 21,
+    "w": 8,
+    "h": 7
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "cloudwatch",
+      "uid": "cloudwatch"
+     },
+     "queryMode": "Metrics",
+     "metricQueryType": 0,
+     "metricEditorMode": 1,
+     "region": "default",
+     "namespace": "",
+     "metricName": "",
+     "dimensions": {},
+     "statistic": "Average",
+     "period": "60",
+     "id": "",
+     "label": "RequestCount Sum",
+     "expression": "SEARCH('{AWS/ApplicationELB,LoadBalancer} MetricName=\"RequestCount\" k8s-__CLUSTERID__', 'Sum', 60)"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   }
+  },
+  {
+   "id": 13,
+   "title": "ALB 5xx (ELB = no healthy target or timeout)",
+   "type": "timeseries",
+   "datasource": {
+    "type": "cloudwatch",
+    "uid": "cloudwatch"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 28,
+    "w": 12,
+    "h": 7
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "cloudwatch",
+      "uid": "cloudwatch"
+     },
+     "queryMode": "Metrics",
+     "metricQueryType": 0,
+     "metricEditorMode": 1,
+     "region": "default",
+     "namespace": "",
+     "metricName": "",
+     "dimensions": {},
+     "statistic": "Average",
+     "period": "60",
+     "id": "",
+     "label": "HTTPCode_ELB_5XX_Count Sum",
+     "expression": "SEARCH('{AWS/ApplicationELB,LoadBalancer} MetricName=\"HTTPCode_ELB_5XX_Count\" k8s-__CLUSTERID__', 'Sum', 60)"
+    },
+    {
+     "refId": "B",
+     "datasource": {
+      "type": "cloudwatch",
+      "uid": "cloudwatch"
+     },
+     "queryMode": "Metrics",
+     "metricQueryType": 0,
+     "metricEditorMode": 1,
+     "region": "default",
+     "namespace": "",
+     "metricName": "",
+     "dimensions": {},
+     "statistic": "Average",
+     "period": "60",
+     "id": "",
+     "label": "HTTPCode_Target_5XX_Count Sum",
+     "expression": "SEARCH('{AWS/ApplicationELB,LoadBalancer} MetricName=\"HTTPCode_Target_5XX_Count\" k8s-__CLUSTERID__', 'Sum', 60)"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   }
+  },
+  {
+   "id": 14,
+   "title": "ALB target response time",
+   "type": "timeseries",
+   "datasource": {
+    "type": "cloudwatch",
+    "uid": "cloudwatch"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 28,
+    "w": 12,
+    "h": 7
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "cloudwatch",
+      "uid": "cloudwatch"
+     },
+     "queryMode": "Metrics",
+     "metricQueryType": 0,
+     "metricEditorMode": 1,
+     "region": "default",
+     "namespace": "",
+     "metricName": "",
+     "dimensions": {},
+     "statistic": "Average",
+     "period": "60",
+     "id": "",
+     "label": "TargetResponseTime p95",
+     "expression": "SEARCH('{AWS/ApplicationELB,LoadBalancer} MetricName=\"TargetResponseTime\" k8s-__CLUSTERID__', 'p95', 60)"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   }
+  }
+ ],
+ "templating": {
+  "list": []
+ }
+}

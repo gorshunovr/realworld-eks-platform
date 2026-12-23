@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Renders what ArgoCD would apply in both environments and checks it.
-# Needs helm, yq, kubeconform; uses kyverno and trivy when installed.
+# Needs helm, yq, kubeconform, jq, and promtool or docker/podman; uses kyverno and trivy when installed.
 # OUT=<dir> keeps the rendered files. SKIP_CHARTS="name ..." skips remote charts (reported at the end).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -32,6 +32,7 @@ cluster:
   karpenterNodeRole: rwp-$env-karpenter-node
   karpenterQueue: rwp-$env-karpenter
   backupBucket: rwp-$env-backup-x
+  lokiBucket: rwp-$env-loki-x
   dbMasterSecretArn: arn:aws:secretsmanager:us-east-1:000000000000:secret:rds!db-x
 EOF
 }
@@ -67,7 +68,7 @@ render() { # env application-file
     fi
     helm lint --quiet "$dir" ${args[@]+"${args[@]}"} -f "$values" >&2
   fi
-  helm template "$name" "$dir" -n "$ns" --include-crds --kube-version $KUBE --api-versions argoproj.io/v1alpha1 \
+  helm template "$name" "$dir" -n "$ns" --include-crds --kube-version $KUBE --api-versions argoproj.io/v1alpha1 --api-versions monitoring.coreos.com/v1 \
     ${args[@]+"${args[@]}"} -f "$values" >"$OUT/$env/$name.yaml"
 }
 
@@ -94,10 +95,8 @@ diff <(yq '.spec.template.spec.source.helm.values' bootstrap/appset.yaml | sed -
 
 conform bootstrap/*.yaml "$OUT"/staging/*.yaml "$OUT"/prod/*.yaml
 
-# The paths that are off by default, so they do not rot.
-helm template api apps/api -f apps/api/envs/prod.yaml -f "$OUT/prod/facts" \
-  --set analysis.enabled=true --set serviceMonitors=true >"$OUT/api-monitoring.yaml"
-conform "$OUT/api-monitoring.yaml"
+# Alert rules and dashboard queries (promtool).
+platform/monitoring/tests/check.sh
 
 if command -v kyverno >/dev/null; then
   rm -rf "$OUT/kyverno" && cp -R platform/config/tests "$OUT/kyverno"

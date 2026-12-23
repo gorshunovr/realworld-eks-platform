@@ -1,0 +1,8 @@
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: grafana-admin}
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {kind: ClusterSecretStore, name: aws}
+  dataFrom:
+    - extract: {key: rwp/{{ required "cluster.env" .Values.cluster.env }}/grafana}
