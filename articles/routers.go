@@ -2,7 +2,6 @@ package articles
 
 import (
 	"errors"
-	"log/slog"
 	"net/http"
 	"strconv"
 
@@ -37,13 +36,6 @@ func TagsAnonymousRegister(router *gin.RouterGroup) {
 	router.GET("/", TagList)
 }
 
-// databaseError logs err and returns a response body that does not reveal it.
-// The log gets the route template, never the path, query or body.
-func databaseError(c *gin.Context, err error) common.CommonError {
-	slog.Error("database error", "method", c.Request.Method, "route", c.FullPath(), "error", err)
-	return common.NewErrorMessage("database", "something went wrong, please try again")
-}
-
 func ArticleCreate(c *gin.Context) {
 	articleModelValidator := NewArticleModelValidator()
 	if err := articleModelValidator.Bind(c); err != nil {
@@ -63,7 +55,7 @@ func ArticleCreate(c *gin.Context) {
 		if attempt < 2 && errors.Is(err, gorm.ErrDuplicatedKey) {
 			continue
 		}
-		c.JSON(http.StatusUnprocessableEntity, databaseError(c, err))
+		c.JSON(http.StatusUnprocessableEntity, common.NewError("database", err))
 		return
 	}
 	serializer := ArticleSerializer{c, articleModelValidator.articleModel}
@@ -195,20 +187,20 @@ func ArticleUpdate(c *gin.Context) {
 				updates["slug"] = finalSlug
 				continue
 			}
-			c.JSON(http.StatusUnprocessableEntity, databaseError(c, err))
+			c.JSON(http.StatusUnprocessableEntity, common.NewError("database", err))
 			return
 		}
 	}
 	if newTags != nil {
 		if err := articleModel.ReplaceTags(*newTags); err != nil {
-			c.JSON(http.StatusUnprocessableEntity, databaseError(c, err))
+			c.JSON(http.StatusUnprocessableEntity, common.NewError("database", err))
 			return
 		}
 	}
 
 	articleModel, err = FindOneArticle(&ArticleModel{Slug: finalSlug})
 	if err != nil {
-		c.JSON(http.StatusUnprocessableEntity, databaseError(c, err))
+		c.JSON(http.StatusUnprocessableEntity, common.NewError("database", err))
 		return
 	}
 	serializer := ArticleSerializer{c, articleModel}
@@ -229,7 +221,7 @@ func ArticleDelete(c *gin.Context) {
 		return
 	}
 	if err := DeleteArticleModel(&ArticleModel{Slug: slug}); err != nil {
-		c.JSON(http.StatusUnprocessableEntity, databaseError(c, err))
+		c.JSON(http.StatusUnprocessableEntity, common.NewError("database", err))
 		return
 	}
 	c.Status(http.StatusNoContent)
@@ -244,7 +236,7 @@ func ArticleFavorite(c *gin.Context) {
 	}
 	myUserModel := c.MustGet("my_user_model").(users.UserModel)
 	if err = articleModel.favoriteBy(GetArticleUserModel(myUserModel)); err != nil {
-		c.JSON(http.StatusUnprocessableEntity, databaseError(c, err))
+		c.JSON(http.StatusUnprocessableEntity, common.NewError("database", err))
 		return
 	}
 	serializer := ArticleSerializer{c, articleModel}
@@ -260,7 +252,7 @@ func ArticleUnfavorite(c *gin.Context) {
 	}
 	myUserModel := c.MustGet("my_user_model").(users.UserModel)
 	if err = articleModel.unFavoriteBy(GetArticleUserModel(myUserModel)); err != nil {
-		c.JSON(http.StatusUnprocessableEntity, databaseError(c, err))
+		c.JSON(http.StatusUnprocessableEntity, common.NewError("database", err))
 		return
 	}
 	serializer := ArticleSerializer{c, articleModel}
@@ -282,7 +274,7 @@ func ArticleCommentCreate(c *gin.Context) {
 	commentModelValidator.commentModel.Article = articleModel
 
 	if err := SaveOne(&commentModelValidator.commentModel); err != nil {
-		c.JSON(http.StatusUnprocessableEntity, databaseError(c, err))
+		c.JSON(http.StatusUnprocessableEntity, common.NewError("database", err))
 		return
 	}
 	serializer := CommentSerializer{c, commentModelValidator.commentModel}
@@ -314,7 +306,7 @@ func ArticleCommentDelete(c *gin.Context) {
 		return
 	}
 	if err := DeleteCommentModel([]uint{id}); err != nil {
-		c.JSON(http.StatusUnprocessableEntity, databaseError(c, err))
+		c.JSON(http.StatusUnprocessableEntity, common.NewError("database", err))
 		return
 	}
 	c.Status(http.StatusNoContent)
