@@ -296,6 +296,8 @@ class IncidentTest(unittest.TestCase):
         self.assertEqual(incidents.state(both, [alert(1, "resolved"), b]), "firing")
         self.assertEqual(incidents.state(both, [alert(1, "resolved"), alert(2, "resolved")]), "resolved")
         self.assertEqual(incidents.state(both, []), "unknown")
+        self.assertEqual(incidents.state(both, [alert(2, "resolved")]), "resolved")  # 1 is from before a restart
+        self.assertEqual(incidents.state(both, [b]), "firing")
 
         def go(it, alerts, busy=False):
             return incidents.should_dispatch(it, alerts, POLICY, self.NOW, OWNER, busy)

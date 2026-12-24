@@ -549,7 +549,14 @@ jobs:
             person "PR #$PR was not merged: the required checks ended with $state."
             exit 0
           fi
-          if ! merged=$(gh api -X PUT "repos/$REPO/pulls/$PR/merge" -f sha="$HEAD" -f merge_method=squash --jq .sha); then
+          # GitHub refuses while another commit lands on main, so try a few times.
+          merged=
+          for wait in 10 20 40 0; do
+            merged=$(gh api -X PUT "repos/$REPO/pulls/$PR/merge" -f sha="$HEAD" -f merge_method=squash --jq .sha) && break
+            merged=
+            sleep "$wait"
+          done
+          if [ -z "$merged" ]; then
             person "PR #$PR passed its checks, but GitHub refused the merge."
             exit 0
           fi

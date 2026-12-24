@@ -76,9 +76,10 @@ def route(env, alerts, issues, now, window_hours):
 
 
 def state(issue, alerts):
-    """"firing", "resolved" or "unknown" (none of its alerts is in the index any more)."""
+    """"firing", "resolved" or "unknown" (none of its alerts is in the index any more).
+    Staging loses its index when it stops, so alerts from before that count as over."""
     by_key = {a["bundle"]: a["state"] for a in alerts}
-    found = [by_key.get(key) for key in recorded(issue)]
+    found = [by_key[key] for key in recorded(issue) if key in by_key]
     if "firing" in found:
         return "firing"
     return "resolved" if found and all(s == "resolved" for s in found) else "unknown"
