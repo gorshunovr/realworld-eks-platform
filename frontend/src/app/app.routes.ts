@@ -58,8 +58,4 @@ export const routes: Routes = [
     path: 'article/:slug',
     loadComponent: () => import('./features/article/pages/article/article.component'),
   },
-  {
-    path: '**',
-    loadComponent: () => import('./features/not-found/not-found.component'),
-  },
 ];

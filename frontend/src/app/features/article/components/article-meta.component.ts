@@ -3,7 +3,6 @@ import { Article } from '../models/article.model';
 import { RouterLink } from '@angular/router';
 import { DatePipe } from '@angular/common';
 import { DefaultImagePipe } from '../../../shared/pipes/default-image.pipe';
-import { readingTime } from '../utils/reading-time';
 
 @Component({
   selector: 'app-article-meta',
@@ -19,9 +18,6 @@ import { readingTime } from '../utils/reading-time';
         </a>
         <span class="date">
           {{ article.createdAt | date: 'longDate' }}
-          @if (showReadingTime) {
-            · {{ readingTime(article.body) }} min read
-          }
         </span>
       </div>
 
@@ -33,7 +29,4 @@ import { readingTime } from '../utils/reading-time';
 })
 export class ArticleMetaComponent {
   @Input() article!: Article;
-  @Input() showReadingTime = false;
-
-  readonly readingTime = readingTime;
 }
