@@ -52,7 +52,6 @@ services:
       DB_PASSWORD: local-app
       VALKEY_ADDR: valkey:6379
       VALKEY_PASSWORD: local-valkey
-      PUBLIC_URL: http://localhost:8080
       JWT_SECRET: local-only-jwt-secret
     ports:
       - "127.0.0.1:9090:9090"
