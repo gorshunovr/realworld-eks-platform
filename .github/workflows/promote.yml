@@ -33,8 +33,13 @@ jobs:
       (github.event.label.name == 'promote:now' && github.event.sender.id == github.repository_owner_id))
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    environment: release
+    environment:
+      name: release
+      deployment: false # most runs promote nothing; a promotion is the pull request
     outputs:
+      decision: ${{ steps.gate.outputs.decision }}
+      commit: ${{ steps.gate.outputs.commit }}
+      verified: ${{ steps.gate.outputs.verified }}
       why: ${{ steps.gate.outputs.why }}
       forced: ${{ steps.gate.outputs.forced }}
       merged: ${{ steps.pull.outputs.merged }}
@@ -62,7 +67,7 @@ jobs:
           OWNER_ID: ${{ github.repository_owner_id }}
         run: python3 -I -B .github/scripts/promote_gate.py decide
       - name: Refuse
-        if: steps.gate.outputs.decision == 'blocked'
+        if: steps.gate.outputs.decision == 'blocked' || steps.gate.outputs.decision == 'waits'
         run: '[ "$AUTOMATIC" = true ] || exit 1'
       - name: Open the pull request
         id: pull
@@ -155,6 +160,15 @@ jobs:
           HOST: ${{ vars.DOMAIN }}
           WHY: ${{ needs.promote.outputs.why }}
         run: python3 -I -B .github/scripts/progress.py
+      - name: Tell the owner if production waits for them
+        if: ${{ !cancelled() && needs.promote.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.automatic) }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DECISION: ${{ needs.promote.outputs.decision }}
+          WHY: ${{ needs.promote.outputs.why }}
+          COMMIT: ${{ needs.promote.outputs.commit }}
+          VERIFIED: ${{ needs.promote.outputs.verified }}
+        run: python3 -I -B .github/scripts/waiting.py
       - if: always()
         env:
           GITHUB_TOKEN: ${{ github.token }}

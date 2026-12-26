@@ -10,7 +10,7 @@
 | `agent.yml` | from `incidents.yml`; your agent label or comment | the on-call and coding agents |
 | `staging.yml` | by hand, and from `timer.yml` when something waits | builds staging when a new version waits for its tests, removes it when nothing needs it |
 | `infra.yml` | `infra/` pull requests, merges, manual | plan; apply `network`, `cluster`, `data`: safe plans alone, others after approval |
-| `timer.yml` | started once by hand, then every 10 minutes | starts `incidents.yml` every time, and the automatic `promote.yml` and `staging.yml` only when `timer.py` finds something for them to do. It replaces GitHub's own schedules, which rarely run in this fork |
+| `timer.yml` | started once by hand, then every 10 minutes | starts `incidents.yml` every time, and the automatic `promote.yml` and `staging.yml` only when `timer.py` finds something for them to do. When only a person or a new version can change the state, `waiting.py` opens the issue *Production waits for you* and no run starts for it any more. It replaces GitHub's own schedules, which rarely run in this fork |
 | `spec.yml` | weekly | API spec against upstream HEAD |
 
 `build.yml` must keep its name and path: they are the signing identity Kyverno checks.
