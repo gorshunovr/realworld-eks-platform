@@ -19,12 +19,15 @@ jobs:
     if: github.ref == 'refs/heads/main' && vars.TIMER == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    environment: timer
+    environment:
+      name: timer
+      deployment: false # the wait still applies; nothing is deployed, so record no deployment
     permissions:
       actions: write # start workflows
       contents: read
       issues: read
       pull-requests: read
+      statuses: read # the test result of staging
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
@@ -39,6 +42,7 @@ jobs:
         continue-on-error: true
         with:
           ref: main # this run was queued 10 minutes ago, at an older commit
+          fetch-depth: 0 # which commit was built is in the history
           persist-credentials: false
       - name: Is there anything to do?
         id: need

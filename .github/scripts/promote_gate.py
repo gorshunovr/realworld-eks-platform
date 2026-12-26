@@ -3,7 +3,7 @@
 
     promote_gate.py rolled-out STATUS.json   has ArgoCD in staging really rolled out the
                                              commit in $COMMIT? exit 0 yes, 3 not yet
-    promote_gate.py decide                   outputs decision=go|blocked|nothing
+    promote_gate.py decide                   outputs decision=go|blocked|waits|nothing
 
 The pure functions hold every rule; main() only gathers facts from git and GitHub.
 """
@@ -66,40 +66,43 @@ def rolled_out(report, env, versions, contains, now):
 
 
 def incident_block(issues, verified_at):
-    """issues: incident issues as the REST API returns them (bot-created)."""
+    """("blocked"|"waits", why) or None. issues: incident issues as the REST API returns them (bot-created)."""
     for issue in issues:
         labels = [label["name"] for label in issue["labels"]]
         if issue["state"] == "open":
-            return f"incident #{issue['number']} is open"
+            return "blocked", f"incident #{issue['number']} is open"
         if "env:staging" in labels and max(issue["created_at"], issue["closed_at"] or "") >= verified_at:
-            return f"staging had incident #{issue['number']} after it was verified"
+            return "waits", f"staging had incident #{issue['number']} after it was verified"
     return None
 
 
 def decide(facts, now):
-    """("go"|"blocked"|"nothing", why). facts: verified ({state, login, at} or None), differs,
+    """("go"|"blocked"|"waits"|"nothing", why). blocked: may go by itself later; waits: only a
+    person or a new version changes it (waiting.py tells the owner). facts: verified ({state, login, at} or None), differs,
     manual, soak_minutes, issues, rollback (why it blocks, or None), auto_promote,
     dependencies_only, forced (the issues whose waiting change the owner labelled promote:now)."""
     if not facts["differs"]:
         return "nothing", "prod already has what staging has"
     verified = facts["verified"]
-    if not verified or verified["state"] != "success" or verified["login"] != "github-actions[bot]":
-        return "blocked", "staging has no successful staging-verified status"
+    if not verified:
+        return "blocked", "staging has no staging-verified status yet"
+    if verified["state"] != "success" or verified["login"] != "github-actions[bot]":
+        return "waits", "staging has no successful staging-verified status"
     if facts["manual"]:  # the owner's click: verification is still required
         return "go", "promoted by hand"
     if facts["forced"]:
         # Without the soak, and an open incident in prod doesn't stop its own fix. Trouble in
         # staging still does: it puts the tests in doubt.
         staging = [i for i in facts["issues"] if "env:staging" in [label["name"] for label in i["labels"]]]
-        reason = incident_block(staging, verified["at"]) or facts["rollback"]
+        stop = incident_block(staging, verified["at"]) or (facts["rollback"] and ("waits", facts["rollback"]))
         asked = ", ".join(f"#{n}" for n in facts["forced"])
-        return ("blocked", reason) if reason else ("go", f"verified; the owner asked in {asked} not to wait")
+        return stop or ("go", f"verified; the owner asked in {asked} not to wait")
     if not (facts["auto_promote"] or facts["dependencies_only"]):
-        return "blocked", "not only dependency updates, and AUTO_PROMOTE is off"
+        return "waits", "not only dependency updates, and AUTO_PROMOTE is off"
     if now - parse_time(verified["at"]) < datetime.timedelta(minutes=facts["soak_minutes"]):
         return "blocked", f"soaking for {facts['soak_minutes']} minutes"
-    reason = incident_block(facts["issues"], verified["at"]) or facts["rollback"]
-    return ("blocked", reason) if reason else ("go", "verified, soaked, no incident")
+    return (incident_block(facts["issues"], verified["at"]) or (facts["rollback"] and ("waits", facts["rollback"]))
+            or ("go", "verified, soaked, no incident"))
 
 
 def asked_at(events, owner_id):
@@ -286,7 +289,8 @@ def main_decide():
                     facts["rollback"] = None  # the person who may lift that block just did
     decision, why = decide(facts, datetime.datetime.now(datetime.timezone.utc))
     print(f"::notice::{decision}: {why}")
-    output(decision=decision, commit=commit, why=why, forced=" ".join(map(str, facts["forced"])))
+    output(decision=decision, commit=commit, why=why, verified=latest["created_at"] if latest else "-",
+           forced=" ".join(map(str, facts["forced"])))
 
 
 if __name__ == "__main__":

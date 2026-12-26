@@ -64,17 +64,23 @@ class DecideTest(unittest.TestCase):
     def test_blocks(self):
         verified = facts()["verified"]
         for changed in (
-                {"verified": None}, {"verified": {**verified, "state": "failure"}},
-                {"verified": {**verified, "login": "someone"}}, {"dependencies_only": False},
-                {"verified": {**verified, "at": "2026-03-01T11:30:00Z"}},
+                {"verified": None}, {"verified": {**verified, "at": "2026-03-01T11:30:00Z"}},
                 {"issues": [incident(state="open", env="prod")]}, {"issues": [incident(state="open")]},
-                {"issues": [incident(created="2026-03-01T10:30:00Z", closed="2026-03-01T10:40:00Z")]},
-                {"rollback": "rolled back"}):
+                {"issues": [incident(state="open")], "rollback": "rolled back"}):
             self.assertEqual(self.decision(**changed), "blocked", changed)
+
+    def test_what_only_a_person_or_a_new_version_changes(self):
+        verified = facts()["verified"]
+        for changed in (
+                {"verified": {**verified, "state": "failure"}}, {"verified": {**verified, "login": "someone"}},
+                {"dependencies_only": False}, {"rollback": "rolled back"},
+                {"issues": [incident(created="2026-03-01T10:30:00Z", closed="2026-03-01T10:40:00Z")]}):
+            self.assertEqual(self.decision(**changed), "waits", changed)
 
     def test_the_owners_click_still_needs_verification(self):
         self.assertEqual(self.decision(manual=True, rollback="x", issues=[incident(state="open")]), "go")
         self.assertEqual(self.decision(manual=True, verified=None), "blocked")
+        self.assertEqual(self.decision(manual=True, verified={**facts()["verified"], "state": "failure"}), "waits")
 
     def test_the_label_skips_the_soak_and_nothing_else(self):
         fresh = {**facts()["verified"], "at": "2026-03-01T11:59:00Z"}
@@ -84,7 +90,7 @@ class DecideTest(unittest.TestCase):
         for changed in ({"verified": None}, {"verified": {**fresh, "state": "failure"}}, {"rollback": "x"},
                         {"issues": [incident(state="open")]},
                         {"issues": [incident(created="2026-03-01T10:30:00Z", closed="2026-03-01T10:40:00Z")]}):
-            self.assertEqual(self.decision(forced=[7], **changed), "blocked", changed)
+            self.assertIn(self.decision(forced=[7], **changed), ("blocked", "waits"), changed)
 
     def test_who_asked(self):
         def event(actor, at="2026-03-01T10:00:00Z", name="promote:now", kind="labeled"):
