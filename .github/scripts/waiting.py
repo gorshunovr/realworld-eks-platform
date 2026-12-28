@@ -3,7 +3,8 @@
 
     waiting.py     env DECISION, WHY, COMMIT, VERIFIED: what promote_gate.py decided
 
-promote_gate.py says "waits" when time alone changes nothing. Then this opens one issue, and
+promote_gate.py says "waits" when time alone changes nothing, and promote.yml when the checks
+of a promotion failed three times. Then this opens one issue, and
 timer.py starts no more runs for that state. The first line of the issue holds the state:
 <!-- rwp-promotion:waits COMMIT VERIFIED -->, the staging commit and the time of its test
 result ("-" without one). A new version or a new test result makes the issue out of date; the
@@ -33,7 +34,8 @@ def text(state, why, repository, owner):
             f"@{owner} Staging has a version that production does not have, and it does not go there by itself.\n\n"
             f"**Why:** {why}.\n\n**What you can do:**\n"
             f"- if its tests on staging passed: run [Promote to prod]({page}/promote.yml) by hand, leave *automatic* off, "
-            "and merge the pull request it opens; the canary still checks it\n"
+            "and merge its pull request; the canary still checks it\n"
+            "- if a check of that pull request failed: run the check again, then merge\n"
             f"- if they failed or are in doubt: run [Staging verify]({page}/staging-verify.yml) again while staging is up\n"
             "- or do nothing: the next version on staging starts over\n\n"
             "Until then no workflow runs for it. This issue closes by itself.")
