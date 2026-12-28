@@ -37,13 +37,14 @@ jobs:
       name: release
       deployment: false # most runs promote nothing; a promotion is the pull request
     outputs:
-      decision: ${{ steps.gate.outputs.decision }}
+      decision: ${{ steps.pull.outputs.decision || steps.gate.outputs.decision }}
       commit: ${{ steps.gate.outputs.commit }}
       verified: ${{ steps.gate.outputs.verified }}
-      why: ${{ steps.gate.outputs.why }}
+      why: ${{ steps.pull.outputs.why || steps.gate.outputs.why }}
       forced: ${{ steps.gate.outputs.forced }}
       merged: ${{ steps.pull.outputs.merged }}
     permissions:
+      actions: write # run failed checks again
       checks: read
       contents: write # merge the promotion when its checks passed
       issues: read
@@ -117,6 +118,18 @@ jobs:
             sleep 20
           done
           echo "::notice::promotion #$number: checks $state"
+          if [ "$state" = failure ]; then
+            # Often only a download that was refused. Two more attempts, then the owner decides.
+            read -r run attempt status < <(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&per_page=1" \
+              --jq '.workflow_runs[0] | "\(.id) \(.run_attempt) \(.status)"')
+            [ "$status" = completed ] || exit 0
+            if [ "$attempt" -lt 3 ]; then
+              gh api -X POST "repos/$REPO/actions/runs/$run/rerun-failed-jobs" --silent
+              echo "::notice::promotion #$number: attempt $((attempt + 1)) of 3 of the failed checks"
+            else
+              printf 'decision=waits\nwhy=%s\n' "the checks of the promotion #$number failed $attempt times (https://github.com/$REPO/actions/runs/$run)" >>"$GITHUB_OUTPUT"
+            fi
+          fi
           [ "$state" = success ] || exit 0
           gh api -X PUT "repos/$REPO/pulls/$number/merge" -f sha="$head" -f merge_method=squash --jq .message
           echo "merged=true" >>"$GITHUB_OUTPUT"

@@ -137,6 +137,14 @@ jobs:
           persist-credentials: false
       - id: changes
         run: .github/scripts/changed.sh '^gitops/'
+      # Pinned charts and schemas. A pull request reads the cache of main and can't write it.
+      - name: Charts and schemas of earlier runs
+        if: steps.changes.outputs.run == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/rwp-charts
+          key: gitops-${{ hashFiles('gitops/platform/versions/*.yaml', 'gitops/validate.sh') }}
+          restore-keys: gitops-
       - name: Render and check
         if: steps.changes.outputs.run == 'true'
         run: |
