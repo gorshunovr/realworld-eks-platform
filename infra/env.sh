@@ -57,6 +57,31 @@ karpenter_instances() {
     --query 'Reservations[].Instances[].InstanceId'
 }
 
+# Turns off automatic sync of every ArgoCD app and stops running syncs. Prints the apps
+# that weren't quiet yet. All apps are checked together, because a running sync of the
+# parent writes its children again, with automatic sync on.
+unsettled_apps() {
+  local json name todo names=""
+  # errexit is off inside $(unsettled_apps), and no answer must not look like "done".
+  json=$(kubectl -n argocd get applications.argoproj.io -o json) || { echo "(no answer)"; return 0; }
+  todo=$(jq -r --arg parent "rwp-$env" '
+    [.items[] | {name: .metadata.name, auto: (.spec.syncPolicy.automated != null), op: (.operation != null),
+      phase: (.status.operationState.phase // "-")}
+      | select(.auto or .op or .phase == "Running" or .phase == "Terminating")]
+    | sort_by(.name != $parent) | .[].name' <<<"$json") || { echo "(no answer)"; return 0; }
+  for name in $todo; do
+    names+="$name "
+    kubectl -n argocd patch applications.argoproj.io "$name" --type=merge \
+      -p '{"spec":{"syncPolicy":{"automated":null}}}' >/dev/null || true
+    # What "argocd app terminate-op" does; it also ends the retries. The test makes it
+    # fail, harmlessly, when no sync is running.
+    kubectl -n argocd patch applications.argoproj.io "$name" --type=json -p '[
+      {"op":"test","path":"/status/operationState/phase","value":"Running"},
+      {"op":"replace","path":"/status/operationState/phase","value":"Terminating"}]' >/dev/null 2>&1 || true
+  done
+  echo "$names"
+}
+
 # Kubernetes made load balancers, instances and volumes that Terraform doesn't
 # know about. They must go while their controllers still run.
 drain_cluster() {
@@ -97,11 +122,11 @@ drain_cluster() {
     # The Ingress goes first, with the app namespace, while external-dns still
     # runs to remove its records. No app may sync by itself any more: the parent
     # would put them back, and api and frontend would retry in the missing
-    # namespace. ArgoCD doesn't delete an app during a sync.
+    # namespace. ArgoCD doesn't delete an app during a sync, so none may be running.
     if [ -n "$(kubectl -n argocd get applications.argoproj.io "rwp-$env" --ignore-not-found -o name)" ]; then
-      for app in "applications.argoproj.io/rwp-$env" $(kubectl -n argocd get applications.argoproj.io -o name); do
-        kubectl -n argocd patch "$app" --type=merge -p '{"spec":{"syncPolicy":{"automated":null}}}'
-      done
+      wait_until "running syncs" unsettled_apps
+      sleep 10 # a sync that was just being started shows up by now
+      wait_until "running syncs" unsettled_apps
       kubectl -n argocd delete applications.argoproj.io app-base --ignore-not-found --wait --timeout=10m
       wait_until "load balancers" load_balancers
       wait_until "DNS records" dns_records "$zone" "$host"
