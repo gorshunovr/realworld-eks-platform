@@ -9,12 +9,23 @@ CACHE=${CHART_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/rwp-charts}
 SKIP=" ${SKIP_CHARTS:-} "
 KUBE=1.36.0
 CRDS='https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+PAUSES=(15 45 90) # seconds before each new attempt at a refused download
 mkdir -p "$OUT" "$CACHE"
 
 conform() {
-  # CRDs themselves have no schema in either catalog.
-  kubeconform -strict -summary -n 8 -kubernetes-version $KUBE -skip CustomResourceDefinition \
-    -cache "$CACHE" -schema-location default -schema-location "$CRDS" "$@"
+  local out rc pause
+  for pause in "${PAUSES[@]}" ""; do
+    rc=0
+    # CRDs themselves have no schema in either catalog.
+    out=$(kubeconform -strict -summary -n 8 -kubernetes-version $KUBE -skip CustomResourceDefinition \
+      -cache "$CACHE" -schema-location default -schema-location "$CRDS" "$@" 2>&1) || rc=$?
+    printf '%s\n' "$out"
+    if [ $rc = 0 ] || [ -z "$pause" ] || [[ $out != *'failed downloading schema'* ]]; then
+      return $rc
+    fi
+    echo "trying kubeconform again in ${pause}s: a schema download failed" >&2
+    sleep "$pause"
+  done
 }
 
 facts() { # fake annotations of the cluster secret
@@ -39,13 +50,22 @@ EOF
 }
 
 fetch() { # repo name version -> unpacked chart directory
-  local dir=$CACHE/$2-$3 tmp
+  local dir=$CACHE/$2-$3 tmp ref pause
   if [ ! -d "$dir" ]; then
-    tmp=$(mktemp -d "$CACHE/tmp.XXXXXX")
     case $1 in
-      https://*) helm pull "$2" --repo "$1" --version "$3" --untar -d "$tmp" >&2 ;;
-      *) helm pull "oci://$1/$2" --version "$3" --untar -d "$tmp" >&2 ;;
+      https://*) ref=("$2" --repo "$1") ;;
+      *) ref=("oci://$1/$2") ;;
     esac
+    tmp=$(mktemp -d "$CACHE/tmp.XXXXXX")
+    for pause in "${PAUSES[@]}" ""; do
+      helm pull "${ref[@]}" --version "$3" --untar -d "$tmp" >&2 && break
+      rm -rf "$tmp"
+      # errexit is off inside $(fetch ...), so the last failure has to be returned.
+      [ -n "$pause" ] || return 1
+      echo "trying helm pull of $2 $3 again in ${pause}s" >&2
+      sleep "$pause"
+      mkdir "$tmp"
+    done
     [ -d "$dir" ] || mv "$tmp/$2" "$dir"
     rm -rf "$tmp"
   fi
